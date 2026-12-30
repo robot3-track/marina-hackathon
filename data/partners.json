@@ -1,0 +1,37 @@
+[
+  {
+    "id": "partner-hackclub-marina",
+    "name": "Hack Club Marina",
+    "role": "Host Chapter",
+    "url": "https://www.instagram.com/hackclub.marina",
+    "logoUrl": "/hackclub-marina-logo.png"
+  },
+  {
+    "id": "partner-cognita-solutions",
+    "name": "Cognita Solutions",
+    "role": "Partner",
+    "url": "https://marina-stem-winter-2027.devpost.com/",
+    "logoUrl": "/cognita-solutions-logo.svg"
+  },
+  {
+    "id": "partner-hbhs-build-club",
+    "name": "HBHS Build Club",
+    "role": "Partner Club",
+    "url": "https://hbhsbuildclub.com",
+    "logoUrl": "/hbhs-build-club-logo.svg"
+  },
+  {
+    "id": "partner-hack-foundation",
+    "name": "Hack Club Bank (HCB)",
+    "role": "Fiscal Sponsor",
+    "url": "https://hcb.hackclub.com/donations/start/hackclub-marina-chapter",
+    "logoUrl": "/hcb-dark.svg"
+  },
+  {
+    "id": "partner-devpost",
+    "name": "Devpost",
+    "role": "Submission Platform",
+    "url": "https://marina-stem-winter-2027.devpost.com/",
+    "logoUrl": "/devpost.svg"
+  }
+]

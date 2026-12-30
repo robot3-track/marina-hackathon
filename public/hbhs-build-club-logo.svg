@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-40 -145 921.4 900.6" fill="none" role="img" aria-label="HBHS Build Club">
+  <path
+    d="M183.6 105.3L83.6 226.4A123.9 123.9 0 0 0 83.6 384.2L183.6 505.3"
+    stroke="#f0b90b"
+    stroke-width="96"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M520.7 55.3L320.7 555.3"
+    stroke="#f2741f"
+    stroke-width="96"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M657.8 105.3L757.8 226.4A123.9 123.9 0 0 1 757.8 384.2L657.8 505.3"
+    stroke="#ec3750"
+    stroke-width="96"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>

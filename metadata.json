@@ -1,0 +1,8 @@
+{
+  "name": "Hack Club Marina Hackathon Page",
+  "description": "Official hackathon page of Hack Club Marina HS Chapter.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

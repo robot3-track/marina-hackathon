@@ -1,0 +1,191 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Google Sans Flex", "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", "Roboto Mono", Menlo, Consolas, monospace;
+  --color-winter-blue: #4f73f6;
+  --color-winter-blue-dark: #3b5ee6;
+  --color-winter-sky: #b7e4f7;
+  --color-winter-gold: #f5d337;
+  --color-hc-red: #ec3750;
+}
+
+:root {
+  --bg: #ffffff;
+  --bg-frost: #f4f9fd;
+  --ink: #141926;
+  --ink-muted: #525d73;
+  --border: #dfe8f3;
+  --blue: #4f73f6;
+  --sky: #8ad3f0;
+  --gold: #f5d337;
+  --red: #ec3750;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: #ffffff;
+  color: #141926;
+  line-height: 1.55;
+  margin: 0;
+  min-height: 100vh;
+  overflow-x: hidden;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Clean editorial type scale matching Google Sans Flex & event mark */
+.mw-hero-title {
+  font-weight: 700;
+  font-size: clamp(2.4rem, 5vw, 4.1rem);
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.mw-section-title {
+  font-weight: 700;
+  font-size: clamp(1.75rem, 3.2vw, 2.5rem);
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.mw-headline {
+  font-weight: 700;
+  font-size: clamp(1.25rem, 2vw, 1.6rem);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+@layer components {
+  .mw-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    padding: 0.65rem 1.25rem;
+    border-radius: 0.625rem;
+    font-family: var(--font-sans);
+    font-weight: 600;
+    font-size: 0.9375rem;
+    color: #ffffff;
+    background-color: #4f73f6;
+    border: 1px solid #3f62e6;
+    box-shadow: 0 2px 0 #2e4dc4;
+    transition: transform 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+    cursor: pointer;
+  }
+
+  .mw-btn-primary:hover {
+    background-color: #3f62e6;
+    transform: translateY(-1px);
+    box-shadow: 0 3px 0 #2e4dc4;
+  }
+
+  .mw-btn-primary:active {
+    transform: translateY(1px);
+    box-shadow: 0 1px 0 #2e4dc4;
+  }
+
+  .mw-btn-red {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    padding: 0.65rem 1.25rem;
+    border-radius: 0.625rem;
+    font-family: var(--font-sans);
+    font-weight: 600;
+    font-size: 0.9375rem;
+    color: #ffffff;
+    background-color: #ec3750;
+    border: 1px solid #d42840;
+    box-shadow: 0 2px 0 #a81c30;
+    transition: transform 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+    cursor: pointer;
+  }
+
+  .mw-btn-red:hover {
+    background-color: #dc2c44;
+    transform: translateY(-1px);
+    box-shadow: 0 3px 0 #a81c30;
+  }
+
+  .mw-btn-red:active {
+    transform: translateY(1px);
+    box-shadow: 0 1px 0 #a81c30;
+  }
+
+  .mw-btn-donate {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    padding: 0.55rem 1.05rem;
+    border-radius: 0.625rem;
+    font-family: var(--font-sans);
+    font-weight: 700;
+    color: #141926;
+    background-color: #f5d337;
+    border: 1px solid #d8b410;
+    box-shadow: 0 2px 0 #b89707;
+    transition: transform 0.14s ease, background-color 0.14s ease;
+    cursor: pointer;
+  }
+
+  .mw-btn-donate:hover {
+    background-color: #f8da51;
+    transform: translateY(-1px);
+  }
+
+  .mw-btn-donate:active {
+    transform: translateY(1px);
+  }
+
+  .mw-btn-outline {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    padding: 0.65rem 1.2rem;
+    border-radius: 0.625rem;
+    font-family: var(--font-sans);
+    font-weight: 600;
+    font-size: 0.9375rem;
+    color: #1f2a44;
+    background-color: #ffffff;
+    border: 1px solid #cfdced;
+    transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+    cursor: pointer;
+  }
+
+  .mw-btn-outline:hover {
+    background-color: #f4f9fd;
+    border-color: #9bb8e3;
+    transform: translateY(-1px);
+  }
+}
+
+.hc-404-digit {
+  font-weight: 700;
+  line-height: 0.92;
+  letter-spacing: -0.04em;
+  background-image: linear-gradient(
+    to bottom,
+    #4f73f6 0%,
+    #4f73f6 42%,
+    #ec3750 42%,
+    #ec3750 74%,
+    #f5d337 74%,
+    #f5d337 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
