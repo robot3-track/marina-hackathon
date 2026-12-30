@@ -1,0 +1,271 @@
+{
+  "entities": {
+    "Certificate": {
+      "title": "Certificate",
+      "description": "Publicly verifiable certificate record without PII email. Read by exact ID for verification or listed by admins for live claim status.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Official unique certificate ID (e.g., MWSC-2027-ABCD-1234)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Recipient full name."
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["participant", "top10", "first_place"],
+          "description": "Certificate recognition tier."
+        },
+        "projectTitle": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Optional project title."
+        },
+        "teamName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional team name."
+        },
+        "issuedDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Display date of issue."
+        },
+        "claimedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the participant claimed the certificate, or null if unclaimed."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": ["id", "name", "tier", "projectTitle", "teamName", "issuedDate", "claimedAt", "createdAt", "updatedAt"]
+    },
+    "CertificateClaim": {
+      "title": "CertificateClaim",
+      "description": "Claim lookup document keyed by SHA-256 hex digest of normalized recipient email. Contains no plaintext email.",
+      "type": "object",
+      "properties": {
+        "certId": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Reference to the corresponding /certificates/{certId} document."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Recipient full name."
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["participant", "top10", "first_place"],
+          "description": "Certificate recognition tier."
+        },
+        "projectTitle": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Optional project title."
+        },
+        "teamName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional team name."
+        },
+        "issuedDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Display date of issue."
+        },
+        "claimedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when claimed, or null if unclaimed."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": ["certId", "name", "tier", "projectTitle", "teamName", "issuedDate", "claimedAt", "createdAt", "updatedAt"]
+    },
+    "AdminCertificate": {
+      "title": "AdminCertificate",
+      "description": "Admin-only private certificate record storing recipient PII email and emailHash.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Official unique certificate ID."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Recipient full name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Recipient submission email (PII - admin only)."
+        },
+        "emailHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$",
+          "description": "Lowercase SHA-256 hex digest of normalized recipient email."
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["participant", "top10", "first_place"],
+          "description": "Certificate recognition tier."
+        },
+        "projectTitle": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Optional project title."
+        },
+        "teamName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional team name."
+        },
+        "issuedDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Display date of issue."
+        },
+        "claimedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when claimed (synced from certificates/{certId}), or null."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": ["id", "name", "email", "emailHash", "tier", "projectTitle", "teamName", "issuedDate", "claimedAt", "createdAt", "updatedAt"]
+    },
+    "Partner": {
+      "title": "Partner",
+      "description": "Public hackathon partner organization entry.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique partner document ID."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Partner display name."
+        },
+        "role": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Partner role label."
+        },
+        "url": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Website URL."
+        },
+        "logoUrl": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional logo URL or local asset path."
+        },
+        "publicVisible": {
+          "type": "boolean",
+          "description": "Whether the partner is publicly listed."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": ["id", "name", "role", "url", "logoUrl", "publicVisible", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "RBAC admin marker document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID."
+        }
+      },
+      "required": ["uid"]
+    }
+  },
+  "firestore": {
+    "/certificates/{certId}": {
+      "schema": { "$ref": "#/entities/Certificate" },
+      "description": "Publicly verifiable certificate status documents (zero PII). Get by exact ID; list restricted to admins."
+    },
+    "/certificateClaims/{emailHash}": {
+      "schema": { "$ref": "#/entities/CertificateClaim" },
+      "description": "Claim lookup documents keyed by SHA-256 hex digest of normalized recipient email."
+    },
+    "/adminCertificates/{certId}": {
+      "schema": { "$ref": "#/entities/AdminCertificate" },
+      "description": "Admin-only private certificate documents containing recipient email PII and emailHash."
+    },
+    "/partners/{partnerId}": {
+      "schema": { "$ref": "#/entities/Partner" },
+      "description": "Public hackathon partners list managed by admins."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin allowlist documents managed in Firebase Console."
+    }
+  }
+}

@@ -1,19 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   Check,
   Copy,
   Download,
   Eye,
-  Lock,
+  LogOut,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import {
-  AdminStatusResponse,
   CertificateRecord,
   CertificateStats,
   CertificateTier,
@@ -22,8 +23,22 @@ import {
 } from '../types';
 import { renderCertificateToCanvas } from '../utils/certificateRenderer';
 import { HACKATHON_ASSETS } from '../data/hackathonData';
-
-const DEFAULT_ISSUED_DATE = 'March 28, 2027';
+import { auth, FIREBASE_PROJECT_ID, googleProvider } from '../firebase';
+import {
+  bulkImportAdminCertificates,
+  checkCurrentUserIsAdmin,
+  computeCertificateStats,
+  createAdminCertificate,
+  DEFAULT_ISSUED_DATE,
+  deleteAdminCertificate,
+  loadAllAdminCertificates,
+  loadPublicPartners,
+  removePartner,
+  savePartner,
+  seedPartnersBatch,
+  updateAdminCertificate,
+} from '../services/certificateStore';
+import { DEFAULT_PARTNERS } from '../hooks/useLiveHackathon';
 
 function parseBulkLines(raw: string, defaultTier: CertificateTier) {
   const lines = raw
@@ -83,16 +98,14 @@ function parseBulkLines(raw: string, defaultTier: CertificateTier) {
 }
 
 export const DevPortalPage: React.FC = () => {
-  const [token, setToken] = useState<string | null>(null);
-  const [authStatus, setAuthStatus] = useState<AdminStatusResponse | null>(null);
-  const [pinInput, setPinInput] = useState('');
-  const [confirmPinInput, setConfirmPinInput] = useState('');
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
 
   const [section, setSection] = useState<'certificates' | 'partners'>('certificates');
 
-  // Certificate registry state
   const [records, setRecords] = useState<CertificateRecord[]>([]);
   const [stats, setStats] = useState<CertificateStats>({
     total: 0,
@@ -104,14 +117,12 @@ export const DevPortalPage: React.FC = () => {
   const [loadingList, setLoadingList] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  // Partners state
   const [partners, setPartners] = useState<HackathonPartner[]>([]);
   const [partnerName, setPartnerName] = useState('');
   const [partnerRole, setPartnerRole] = useState('Partner');
   const [partnerUrl, setPartnerUrl] = useState('');
   const [partnerLogoUrl, setPartnerLogoUrl] = useState('');
 
-  // Filters & selection
   const [searchQuery, setSearchQuery] = useState('');
   const [tierFilter, setTierFilter] = useState<'all' | CertificateTier>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -140,74 +151,61 @@ export const DevPortalPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    fetch('/api/admin/status')
-      .then(async (res) => {
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        const data = (await res.json()) as AdminStatusResponse;
-        setAuthStatus(data);
-      })
-      .catch((err) => {
-        const detail = err instanceof Error ? err.message : 'unreachable';
-        setAuthStatus({ configured: true, source: 'env' });
-        setAuthError(
-          `Admin API could not be reached (${detail}). Please make sure the server is running and redeployed.`
-        );
-      });
-  }, []);
+    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthError('');
+      if (!nextUser) {
+        setIsAdmin(false);
+        setRecords([]);
+        setAuthReady(true);
+        return;
+      }
 
-  const authHeaders = useCallback(
-    () => ({
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    }),
-    [token]
-  );
-
-  const loadData = useCallback(
-    async (activeToken: string) => {
-      setLoadingList(true);
       try {
-        const [certRes, partnerRes] = await Promise.all([
-          fetch('/api/admin/certificates', {
-            headers: { Authorization: `Bearer ${activeToken}` },
-          }),
-          fetch('/api/partners'),
-        ]);
-
-        if (certRes.status === 401) {
-          setToken(null);
-          setAuthError('Your session expired. Please unlock again.');
-          return;
-        }
-
-        const certData = await certRes.json();
-        const list: CertificateRecord[] = Array.isArray(certData.certificates)
-          ? certData.certificates
-          : [];
-        setRecords(list);
-        if (certData.stats) setStats(certData.stats);
-        setSelectedId((prev) =>
-          prev && list.some((r) => r.id === prev) ? prev : list[0]?.id ?? null
-        );
-
-        if (partnerRes.ok) {
-          const pData = await partnerRes.json();
-          if (Array.isArray(pData.partners)) setPartners(pData.partners);
+        const allowed = await checkCurrentUserIsAdmin(nextUser);
+        setIsAdmin(allowed);
+        if (!allowed) {
+          setAuthError(
+            `Signed in as ${nextUser.email || 'unknown user'}, which is not an organizer admin for this portal.`
+          );
         }
       } catch {
-        showToast('err', 'Failed to load data.');
+        setIsAdmin(false);
+        setAuthError('Could not verify organizer permissions.');
       } finally {
-        setLoadingList(false);
+        setAuthReady(true);
       }
-    },
-    [showToast]
-  );
+    });
+    return unsubscribe;
+  }, []);
+
+  const loadData = useCallback(async () => {
+    setLoadingList(true);
+    try {
+      const [certBundle, partnerList] = await Promise.all([
+        loadAllAdminCertificates(),
+        loadPublicPartners(),
+      ]);
+      setRecords(certBundle.certificates);
+      setStats(certBundle.stats);
+      setSelectedId((prev) =>
+        prev && certBundle.certificates.some((r) => r.id === prev)
+          ? prev
+          : certBundle.certificates[0]?.id ?? null
+      );
+      setPartners(partnerList);
+    } catch {
+      showToast('err', 'Failed to load data from Firebase.');
+    } finally {
+      setLoadingList(false);
+    }
+  }, [showToast]);
 
   useEffect(() => {
-    if (token) loadData(token);
-  }, [token, loadData]);
+    if (authReady && user && isAdmin) {
+      loadData();
+    }
+  }, [authReady, user, isAdmin, loadData]);
 
   const activePreviewRecord = useMemo<CertificateRecord>(() => {
     const match = records.find((r) => r.id === selectedId);
@@ -227,11 +225,11 @@ export const DevPortalPage: React.FC = () => {
   }, [records, selectedId]);
 
   useEffect(() => {
-    if (!token || section !== 'certificates') return;
+    if (!isAdmin || section !== 'certificates') return;
     const canvas = previewCanvasRef.current;
     if (!canvas) return;
     renderCertificateToCanvas(canvas, activePreviewRecord).catch(() => {});
-  }, [token, section, activePreviewRecord]);
+  }, [isAdmin, section, activePreviewRecord]);
 
   const filteredRecords = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -253,61 +251,34 @@ export const DevPortalPage: React.FC = () => {
     [bulkText, bulkDefaultTier]
   );
 
-  const handleAuthSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleGoogleSignIn = async () => {
     setAuthError('');
-    const isSetup = authStatus && !authStatus.configured;
-
-    if (isSetup && pinInput.trim() !== confirmPinInput.trim()) {
-      setAuthError('PIN entries do not match.');
-      return;
-    }
-
     setAuthLoading(true);
     try {
-      const endpoint = isSetup ? '/api/admin/setup' : '/api/admin/login';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pin: pinInput.trim() }),
-      });
-      const rawText = await res.text();
-      let data: { token?: string; error?: string } = {};
-      try {
-        data = rawText ? (JSON.parse(rawText) as { token?: string; error?: string }) : {};
-      } catch {
-        data = {};
+      googleProvider.setCustomParameters({ prompt: 'select_account' });
+      await signInWithPopup(auth, googleProvider);
+    } catch (err: any) {
+      const code = typeof err?.code === 'string' ? err.code : '';
+      if (code === 'auth/unauthorized-domain') {
+        setAuthError(
+          `Domain "${window.location.hostname}" is not authorized yet in Firebase Authentication. Add hackathon.marinahackclub.com and this domain in the Firebase Console under Authentication → Settings → Authorized domains (project ${FIREBASE_PROJECT_ID}).`
+        );
+      } else if (code === 'auth/popup-closed-by-user') {
+        setAuthError('Sign-in popup was closed before completing.');
+      } else {
+        setAuthError(err?.message || 'Could not sign in with Google.');
       }
-      if (!res.ok || !data.token) {
-        if (res.status === 404) {
-          setAuthError('Admin API endpoint returned 404. Please redeploy the app with backend routes enabled.');
-        } else {
-          setAuthError(data.error || `Could not unlock Dev Portal (HTTP ${res.status}).`);
-        }
-        return;
-      }
-      setToken(data.token);
-      setPinInput('');
-      setConfirmPinInput('');
-      setAuthStatus({ configured: true, source: isSetup ? 'setup' : authStatus?.source ?? 'env' });
-    } catch {
-      setAuthError('Network error while checking PIN.');
     } finally {
       setAuthLoading(false);
     }
   };
 
-  const handleLock = () => {
-    if (token) {
-      fetch('/api/admin/logout', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      }).catch(() => {});
-    }
-    setToken(null);
-    setPinInput('');
-    setAuthError('');
+  const handleSignOut = async () => {
+    await signOut(auth);
     setFeedback(null);
+    setAuthError('');
+    setIsAdmin(false);
+    setRecords([]);
   };
 
   const openAddModal = () => {
@@ -336,195 +307,162 @@ export const DevPortalPage: React.FC = () => {
 
   const handleSaveEntry = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!token) return;
+    if (!isAdmin) return;
     setSubmitting(true);
     setFeedback(null);
 
     try {
-      const payload = {
-        name: formName.trim(),
-        email: formEmail.trim(),
-        tier: formTier,
-        projectTitle: formProject.trim(),
-        teamName: formTeam.trim(),
-        issuedDate: formDate.trim() || DEFAULT_ISSUED_DATE,
-      };
-
-      const res = editingRecord
-        ? await fetch(`/api/admin/certificates/${encodeURIComponent(editingRecord.id)}`, {
-            method: 'PATCH',
-            headers: authHeaders(),
-            body: JSON.stringify(payload),
-          })
-        : await fetch('/api/admin/certificates', {
-            method: 'POST',
-            headers: authHeaders(),
-            body: JSON.stringify(payload),
-          });
-
-      const data = await res.json();
-      if (!res.ok) {
-        showToast('err', data.error || 'Could not save entry.');
-        return;
-      }
-
-      const saved: CertificateRecord = data.certificate;
       if (editingRecord) {
-        setRecords((prev) => prev.map((r) => (r.id === saved.id ? saved : r)));
-        showToast('ok', `Updated ${saved.name} (${saved.id}).`);
+        const updated = await updateAdminCertificate(
+          editingRecord,
+          {
+            name: formName,
+            email: formEmail,
+            tier: formTier,
+            projectTitle: formProject,
+            teamName: formTeam,
+            issuedDate: formDate,
+          },
+          records
+        );
+        const nextList = records.map((r) => (r.id === updated.id ? updated : r));
+        setRecords(nextList);
+        setStats(computeCertificateStats(nextList));
+        showToast('ok', `Updated ${updated.name} (${updated.id}).`);
       } else {
-        setRecords((prev) => [saved, ...prev]);
-        setSelectedId(saved.id);
-        showToast('ok', `Awarded ${TIER_SHORT_LABELS[saved.tier]} to ${saved.name} · ${saved.id}`);
+        const created = await createAdminCertificate(
+          {
+            name: formName,
+            email: formEmail,
+            tier: formTier,
+            projectTitle: formProject,
+            teamName: formTeam,
+            issuedDate: formDate,
+          },
+          records
+        );
+        const nextList = [created, ...records];
+        setRecords(nextList);
+        setStats(computeCertificateStats(nextList));
+        setSelectedId(created.id);
+        showToast('ok', `Awarded ${TIER_SHORT_LABELS[created.tier]} to ${created.name} · ${created.id}`);
       }
-      if (data.stats) setStats(data.stats);
       setShowAddForm(false);
       setEditingRecord(null);
-    } catch {
-      showToast('err', 'Network error while saving entry.');
+    } catch (err: any) {
+      showToast('err', err?.message || 'Could not save certificate to Firebase.');
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleInlineTierChange = async (rec: CertificateRecord, nextTier: CertificateTier) => {
-    if (!token || rec.tier === nextTier) return;
+    if (!isAdmin || rec.tier === nextTier) return;
     try {
-      const res = await fetch(`/api/admin/certificates/${encodeURIComponent(rec.id)}`, {
-        method: 'PATCH',
-        headers: authHeaders(),
-        body: JSON.stringify({ tier: nextTier }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast('err', data.error || 'Could not update tier.');
-        return;
-      }
-      setRecords((prev) => prev.map((r) => (r.id === rec.id ? data.certificate : r)));
-      if (data.stats) setStats(data.stats);
+      const updated = await updateAdminCertificate(rec, { tier: nextTier }, records);
+      const nextList = records.map((r) => (r.id === rec.id ? updated : r));
+      setRecords(nextList);
+      setStats(computeCertificateStats(nextList));
       setSelectedId(rec.id);
       showToast('ok', `Updated ${rec.name} to ${TIER_SHORT_LABELS[nextTier]}.`);
     } catch {
-      showToast('err', 'Failed to update tier.');
+      showToast('err', 'Failed to update tier in Firebase.');
     }
   };
 
   const handleDelete = async (rec: CertificateRecord) => {
-    if (!token) return;
+    if (!isAdmin) return;
     try {
-      const res = await fetch(`/api/admin/certificates/${encodeURIComponent(rec.id)}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast('err', data.error || 'Could not delete entry.');
-        return;
-      }
-      setRecords((prev) => prev.filter((r) => r.id !== rec.id));
-      if (data.stats) setStats(data.stats);
+      await deleteAdminCertificate(rec);
+      const nextList = records.filter((r) => r.id !== rec.id);
+      setRecords(nextList);
+      setStats(computeCertificateStats(nextList));
       if (selectedId === rec.id) setSelectedId(null);
       showToast('ok', `Removed ${rec.name}.`);
     } catch {
-      showToast('err', 'Failed to delete entry.');
+      showToast('err', 'Failed to delete certificate.');
     }
   };
 
   const handleBulkImport = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!token || parsedBulkPreview.length === 0) return;
+    if (!isAdmin || parsedBulkPreview.length === 0) return;
 
     setSubmitting(true);
     setFeedback(null);
     try {
-      const res = await fetch('/api/admin/certificates/bulk', {
-        method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify({
-          rows: parsedBulkPreview,
-          defaultTier: bulkDefaultTier,
-          defaultIssuedDate: bulkDate.trim() || DEFAULT_ISSUED_DATE,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast('err', data.error || 'Bulk import failed.');
-        return;
-      }
-      if (Array.isArray(data.certificates)) setRecords(data.certificates);
-      if (data.stats) setStats(data.stats);
+      const { createdCount, skippedCount } = await bulkImportAdminCertificates(
+        parsedBulkPreview,
+        records,
+        bulkDate
+      );
+      await loadData();
       setBulkText('');
       setShowBulkForm(false);
-      showToast('ok', `Imported ${data.createdCount} certificate${data.createdCount === 1 ? '' : 's'}.`);
+      showToast(
+        'ok',
+        `Imported ${createdCount} certificate${createdCount === 1 ? '' : 's'}${
+          skippedCount > 0 ? ` (${skippedCount} duplicate${skippedCount === 1 ? '' : 's'} skipped)` : ''
+        }.`
+      );
     } catch {
-      showToast('err', 'Network error during bulk import.');
+      showToast('err', 'Bulk import failed.');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleExportJson = async () => {
-    if (!token) return;
-    try {
-      const res = await fetch('/api/admin/certificates/export', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) return;
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'marina-winter-2027-certificates.json';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast('ok', 'Exported JSON backup.');
-    } catch {
-      showToast('err', 'Could not export backup.');
-    }
+  const handleExportJson = () => {
+    const blob = new Blob([JSON.stringify(records, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'marina-winter-2027-certificates.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('ok', 'Exported JSON backup.');
   };
 
   const handleAddPartner = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!token || !partnerName.trim()) return;
+    if (!isAdmin || !partnerName.trim()) return;
     try {
-      const res = await fetch('/api/admin/partners', {
-        method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify({
-          name: partnerName.trim(),
-          role: partnerRole.trim() || 'Partner',
-          url: partnerUrl.trim(),
-          logoUrl: partnerLogoUrl.trim(),
-        }),
+      const created = await savePartner({
+        name: partnerName,
+        role: partnerRole,
+        url: partnerUrl,
+        logoUrl: partnerLogoUrl,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast('err', data.error || 'Could not add partner.');
-        return;
-      }
-      setPartners(data.partners);
+      setPartners((prev) => [...prev, created]);
       setPartnerName('');
       setPartnerRole('Partner');
       setPartnerUrl('');
       setPartnerLogoUrl('');
-      showToast('ok', `Added partner ${data.partner.name}.`);
+      showToast('ok', `Added partner ${created.name}.`);
+    } catch (err: any) {
+      showToast('err', err?.message || 'Failed to add partner.');
+    }
+  };
+
+  const handleSeedPartners = async () => {
+    if (!isAdmin) return;
+    try {
+      await seedPartnersBatch(DEFAULT_PARTNERS);
+      const list = await loadPublicPartners();
+      setPartners(list);
+      showToast('ok', 'Loaded default partners into Firebase.');
     } catch {
-      showToast('err', 'Failed to add partner.');
+      showToast('err', 'Could not seed default partners.');
     }
   };
 
   const handleDeletePartner = async (id: string, name: string) => {
-    if (!token) return;
+    if (!isAdmin) return;
     try {
-      const res = await fetch(`/api/admin/partners/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (!res.ok) return;
-      setPartners(data.partners);
+      await removePartner(id);
+      setPartners((prev) => prev.filter((p) => p.id !== id));
       showToast('ok', `Removed partner ${name}.`);
     } catch {
       showToast('err', 'Failed to remove partner.');
@@ -537,9 +475,15 @@ export const DevPortalPage: React.FC = () => {
     setTimeout(() => setCopiedId(null), 1800);
   };
 
-  if (!token) {
-    const isSetup = authStatus && !authStatus.configured;
+  if (!authReady) {
+    return (
+      <section className="relative min-h-[72vh] flex items-center justify-center px-4 py-16">
+        <p className="text-sm text-[#525d73]">Checking organizer session...</p>
+      </section>
+    );
+  }
 
+  if (!user || !isAdmin) {
     return (
       <section className="relative min-h-[72vh] flex items-center justify-center px-4 py-16">
         <div className="w-full max-w-md rounded-2xl border border-[#dfe8f3] bg-white p-6 sm:p-8 shadow-sm space-y-6">
@@ -550,78 +494,39 @@ export const DevPortalPage: React.FC = () => {
               referrerPolicy="no-referrer"
               className="w-16 h-16 rounded-xl border border-[#dfe8f3] p-1 object-contain"
             />
-            <h1 className="mw-headline text-[#141926]">
-              {isSetup ? 'Set up Dev Portal PIN' : 'Dev Portal'}
-            </h1>
+            <h1 className="mw-headline text-[#141926]">Dev Portal</h1>
             <p className="text-sm text-[#525d73]">
-              {isSetup
-                ? 'Create a PIN (4+ characters) to protect hackathon certificates and partners.'
-                : 'Enter the organizer PIN to manage awards, emails, and partners.'}
+              Sign in with an authorized organizer Google account to manage certificates, live claim statuses, and partners.
             </p>
           </div>
 
-          <form onSubmit={handleAuthSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="dev-portal-pin"
-                className="block text-xs font-bold uppercase tracking-wider text-[#525d73]"
-              >
-                {isSetup ? 'Create PIN' : 'Organizer PIN'}
-              </label>
-              <input
-                id="dev-portal-pin"
-                type="password"
-                value={pinInput}
-                onChange={(e) => {
-                  setPinInput(e.target.value);
-                  if (authError) setAuthError('');
-                }}
-                placeholder={isSetup ? 'At least 4 characters' : 'Enter PIN'}
-                autoComplete={isSetup ? 'new-password' : 'current-password'}
-                required
-                className="w-full px-4 py-2.5 rounded-lg bg-[#f6fafe] border border-[#cfdced] text-[#141926] focus:outline-none focus:border-[#4f73f6] focus:bg-white font-mono tracking-widest"
-              />
-            </div>
+          {authError && (
+            <p role="alert" className="rounded-lg border border-[#f5bcc4] bg-[#fff4f6] px-3.5 py-2.5 text-xs sm:text-sm font-medium text-[#c21e36]">
+              {authError}
+            </p>
+          )}
 
-            {isSetup && (
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="dev-portal-pin-confirm"
-                  className="block text-xs font-bold uppercase tracking-wider text-[#525d73]"
-                >
-                  Confirm PIN
-                </label>
-                <input
-                  id="dev-portal-pin-confirm"
-                  type="password"
-                  value={confirmPinInput}
-                  onChange={(e) => {
-                    setConfirmPinInput(e.target.value);
-                    if (authError) setAuthError('');
-                  }}
-                  placeholder="Re-enter PIN"
-                  autoComplete="new-password"
-                  required
-                  className="w-full px-4 py-2.5 rounded-lg bg-[#f6fafe] border border-[#cfdced] text-[#141926] focus:outline-none focus:border-[#4f73f6] focus:bg-white font-mono tracking-widest"
-                />
-              </div>
-            )}
-
-            {authError && (
-              <p role="alert" className="text-sm font-semibold text-[#ec3750]">
-                {authError}
-              </p>
-            )}
-
+          <div className="space-y-2.5">
             <button
-              type="submit"
+              type="button"
+              onClick={handleGoogleSignIn}
               disabled={authLoading}
               className="w-full mw-btn-primary disabled:opacity-60"
             >
-              <Lock className="w-4 h-4" />
-              <span>{authLoading ? 'Checking...' : isSetup ? 'Save & Open' : 'Unlock'}</span>
+              <span>{authLoading ? 'Signing in...' : 'Sign in with Google'}</span>
             </button>
-          </form>
+
+            {user && !isAdmin && (
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="w-full mw-btn-outline text-sm"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Sign out</span>
+              </button>
+            )}
+          </div>
         </div>
       </section>
     );
@@ -630,7 +535,6 @@ export const DevPortalPage: React.FC = () => {
   return (
     <section className="relative py-10 sm:py-14 min-h-[75vh]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-        {/* Top Bar */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-5 border-b border-[#dfe8f3]">
           <div className="flex items-center gap-3">
             <img
@@ -642,7 +546,7 @@ export const DevPortalPage: React.FC = () => {
             <div>
               <h1 className="mw-headline sm:text-2xl text-[#141926]">Dev Portal</h1>
               <p className="text-xs sm:text-sm text-[#525d73]">
-                Manage hackathon certificates and partners.
+                {user.email} · Synced to Firebase
               </p>
             </div>
           </div>
@@ -675,6 +579,15 @@ export const DevPortalPage: React.FC = () => {
 
             <button
               type="button"
+              onClick={loadData}
+              disabled={loadingList}
+              className="mw-btn-outline !py-1.5 !px-3 text-xs whitespace-nowrap"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingList ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+            <button
+              type="button"
               onClick={handleExportJson}
               className="mw-btn-outline !py-1.5 !px-3 text-xs whitespace-nowrap"
             >
@@ -683,11 +596,11 @@ export const DevPortalPage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={handleLock}
+              onClick={handleSignOut}
               className="mw-btn-outline !py-1.5 !px-3 text-xs whitespace-nowrap"
             >
-              <Lock className="w-3.5 h-3.5" />
-              <span>Lock</span>
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign out</span>
             </button>
           </div>
         </div>
@@ -758,41 +671,55 @@ export const DevPortalPage: React.FC = () => {
             </form>
 
             <div className="lg:col-span-7 rounded-xl border border-[#dfe8f3] bg-white divide-y divide-[#e6edf6]">
-              {partners.map((p) => (
-                <div key={p.id} className="p-4 flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3 min-w-0">
-                    {p.logoUrl ? (
-                      <img
-                        src={p.logoUrl}
-                        alt={p.name}
-                        referrerPolicy="no-referrer"
-                        className="w-9 h-9 rounded-md border border-[#e6edf6] p-1 object-contain bg-white flex-shrink-0"
-                      />
-                    ) : (
-                      <div className="w-9 h-9 rounded-md bg-[#eef4fd] text-[#4f73f6] font-bold text-sm flex items-center justify-center flex-shrink-0">
-                        {p.name.slice(0, 1).toUpperCase()}
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <p className="font-bold text-sm text-[#141926] truncate">{p.name}</p>
-                      <p className="text-xs text-[#525d73] truncate">{p.role}</p>
-                    </div>
-                  </div>
+              {partners.length === 0 ? (
+                <div className="p-8 text-center space-y-3">
+                  <p className="text-sm text-[#525d73]">
+                    No partners saved in Firebase yet.
+                  </p>
                   <button
                     type="button"
-                    onClick={() => handleDeletePartner(p.id, p.name)}
-                    aria-label={`Remove ${p.name}`}
-                    className="p-1.5 rounded text-[#7c89a0] hover:text-[#ec3750] hover:bg-[#fff4f6] cursor-pointer"
+                    onClick={handleSeedPartners}
+                    className="mw-btn-outline text-xs"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    Load default partners
                   </button>
                 </div>
-              ))}
+              ) : (
+                partners.map((p) => (
+                  <div key={p.id} className="p-4 flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3 min-w-0">
+                      {p.logoUrl ? (
+                        <img
+                          src={p.logoUrl}
+                          alt={p.name}
+                          referrerPolicy="no-referrer"
+                          className="w-9 h-9 rounded-md border border-[#e6edf6] p-1 object-contain bg-white flex-shrink-0"
+                        />
+                      ) : (
+                        <div className="w-9 h-9 rounded-md bg-[#eef4fd] text-[#4f73f6] font-bold text-sm flex items-center justify-center flex-shrink-0">
+                          {p.name.slice(0, 1).toUpperCase()}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="font-bold text-sm text-[#141926] truncate">{p.name}</p>
+                        <p className="text-xs text-[#525d73] truncate">{p.role}</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeletePartner(p.id, p.name)}
+                      aria-label={`Remove ${p.name}`}
+                      className="p-1.5 rounded text-[#7c89a0] hover:text-[#ec3750] hover:bg-[#fff4f6] cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         ) : (
           <>
-            {/* Summary Counters */}
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               {[
                 { label: 'Total', value: stats.total, color: 'text-[#141926]' },
@@ -813,7 +740,6 @@ export const DevPortalPage: React.FC = () => {
               ))}
             </div>
 
-            {/* Action Toolbar */}
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -1040,7 +966,7 @@ export const DevPortalPage: React.FC = () => {
                     </p>
                     <p className="text-sm text-[#525d73]">
                       {records.length === 0
-                        ? 'Add entrants or import a CSV list to issue verifiable IDs.'
+                        ? 'Add entrants or import a CSV list to issue verifiable IDs in Firebase.'
                         : 'Try another search or tier filter.'}
                     </p>
                   </div>

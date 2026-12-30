@@ -2,15 +2,8 @@ import express from 'express';
 import { createApiRouter } from './_router.js';
 
 const app = express();
-const jsonParser = express.json({ limit: '2mb' });
-
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
-app.use((req, res, next) => {
-  if (req.body !== undefined && req.body !== null) {
-    return next();
-  }
-  return jsonParser(req, res, next);
-});
 
 const apiRouter = createApiRouter();
 app.use('/api', apiRouter);

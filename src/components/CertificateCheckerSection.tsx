@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Search, ShieldCheck, XCircle } from 'lucide-react';
 import { PublicCertificate, TIER_LABELS } from '../types';
 import { renderCertificateToCanvas } from '../utils/certificateRenderer';
+import { verifyCertificateById } from '../services/certificateStore';
 
 export const CertificateCheckerSection: React.FC = () => {
   const [certId, setCertId] = useState('');
@@ -33,22 +34,21 @@ export const CertificateCheckerSection: React.FC = () => {
     setLoading(true);
     setShowPreview(false);
     try {
-      const response = await fetch(`/api/certificates/verify/${encodeURIComponent(cleaned)}`);
-      const data = await response.json();
-      if (response.ok && data.valid && data.certificate) {
-        setResult({ state: 'valid', certificate: data.certificate });
+      const check = await verifyCertificateById(cleaned);
+      if (check.valid && check.certificate) {
+        setResult({ state: 'valid', certificate: check.certificate });
       } else {
         setResult({
           state: 'invalid',
           message:
-            data.error ||
+            check.error ||
             'No certificate matching that ID was found in the official registry.',
         });
       }
     } catch {
       setResult({
         state: 'invalid',
-        message: 'Could not reach the verification service right now.',
+        message: 'Could not reach the certificate database right now.',
       });
     } finally {
       setLoading(false);
@@ -144,6 +144,10 @@ export const CertificateCheckerSection: React.FC = () => {
               <div className="pt-3 border-t border-[#ccece0] flex flex-wrap items-center justify-between gap-3 text-xs text-[#455066]">
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                   <span>Issued {result.certificate.issuedDate}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className={result.certificate.claimedAt ? 'font-semibold text-[#147a5c]' : 'text-[#525d73]'}>
+                    {result.certificate.claimedAt ? 'Claimed' : 'Unclaimed'}
+                  </span>
                   {result.certificate.projectTitle && (
                     <>
                       <span aria-hidden="true">·</span>

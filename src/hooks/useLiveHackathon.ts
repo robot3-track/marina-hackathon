@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { HackathonPartner, LiveHackathonData } from '../types';
 import { HACKATHON_URLS } from '../data/hackathonData';
+import { loadPublicPartners } from '../services/certificateStore';
 
 export const DEFAULT_PARTNERS: HackathonPartner[] = [
   {
@@ -69,6 +70,18 @@ export function useLiveHackathon() {
 
   useEffect(() => {
     let active = true;
+    let firestorePartnersLoaded = false;
+
+    const loadPartnersFromFirebase = async () => {
+      try {
+        const fbPartners = await loadPublicPartners();
+        if (!active || fbPartners.length === 0) return;
+        firestorePartnersLoaded = true;
+        setData((prev) => ({ ...prev, partners: fbPartners }));
+      } catch {
+        // Keep baseline/API partners seamlessly if unavailable
+      }
+    };
 
     const load = async () => {
       try {
@@ -79,8 +92,9 @@ export function useLiveHackathon() {
         setData((prev) => ({
           ...prev,
           ...json,
-          partners:
-            Array.isArray(json.partners) && json.partners.length > 0
+          partners: firestorePartnersLoaded
+            ? prev.partners
+            : Array.isArray(json.partners) && json.partners.length > 0
               ? json.partners
               : prev.partners,
         }));
@@ -89,6 +103,7 @@ export function useLiveHackathon() {
       }
     };
 
+    loadPartnersFromFirebase();
     load();
     const timer = window.setInterval(load, 60 * 1000);
     return () => {

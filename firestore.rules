@@ -1,0 +1,234 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 2 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailHash(hash) {
+      return hash is string && hash.size() == 64 && hash.matches('^[a-f0-9]{64}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isGoogleSignIn() {
+      return isSignedIn() &&
+        ('firebase' in request.auth.token) &&
+        request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
+    function isAdmin() {
+      return isGoogleSignIn() &&
+        request.auth.token.email_verified == true &&
+        ('email' in request.auth.token) &&
+        request.auth.token.email.lower() in [
+          'yohanyinyuchang@gmail.com',
+          'yohanychang@gmail.com',
+          'waynechangfamily@gmail.com'
+        ];
+    }
+
+    function isValidTier(tier) {
+      return tier is string && tier in ['participant', 'top10', 'first_place'];
+    }
+
+    function isValidSafeUrl(url) {
+      return url is string && url.size() <= 300 && (
+        url == '' ||
+        url.matches('^https?://.*') ||
+        url.matches('^/.*')
+      );
+    }
+
+    function isValidCertificate(data) {
+      return data.keys().hasAll(['id', 'name', 'tier', 'projectTitle', 'teamName', 'issuedDate', 'claimedAt', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'tier', 'projectTitle', 'teamName', 'issuedDate', 'claimedAt', 'createdAt', 'updatedAt']) &&
+        data.id is string && data.id.size() >= 5 && data.id.size() <= 64 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        isValidTier(data.tier) &&
+        data.projectTitle is string && data.projectTitle.size() <= 160 &&
+        data.teamName is string && data.teamName.size() <= 120 &&
+        data.issuedDate is string && data.issuedDate.size() >= 1 && data.issuedDate.size() <= 60 &&
+        (data.claimedAt == null || data.claimedAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCertificateClaim(data) {
+      return data.keys().hasAll(['certId', 'name', 'tier', 'projectTitle', 'teamName', 'issuedDate', 'claimedAt', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['certId', 'name', 'tier', 'projectTitle', 'teamName', 'issuedDate', 'claimedAt', 'createdAt', 'updatedAt']) &&
+        data.certId is string && data.certId.size() >= 5 && data.certId.size() <= 64 && data.certId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        isValidTier(data.tier) &&
+        data.projectTitle is string && data.projectTitle.size() <= 160 &&
+        data.teamName is string && data.teamName.size() <= 120 &&
+        data.issuedDate is string && data.issuedDate.size() >= 1 && data.issuedDate.size() <= 60 &&
+        (data.claimedAt == null || data.claimedAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminCertificate(data) {
+      return data.keys().hasAll(['id', 'name', 'email', 'emailHash', 'tier', 'projectTitle', 'teamName', 'issuedDate', 'claimedAt', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'email', 'emailHash', 'tier', 'projectTitle', 'teamName', 'issuedDate', 'claimedAt', 'createdAt', 'updatedAt']) &&
+        data.id is string && data.id.size() >= 5 && data.id.size() <= 64 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
+        isValidEmailHash(data.emailHash) &&
+        isValidTier(data.tier) &&
+        data.projectTitle is string && data.projectTitle.size() <= 160 &&
+        data.teamName is string && data.teamName.size() <= 120 &&
+        data.issuedDate is string && data.issuedDate.size() >= 1 && data.issuedDate.size() <= 60 &&
+        (data.claimedAt == null || data.claimedAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPartner(data) {
+      return data.keys().hasAll(['id', 'name', 'role', 'url', 'logoUrl', 'publicVisible', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'role', 'url', 'logoUrl', 'publicVisible', 'updatedAt']) &&
+        data.id is string && data.id.size() >= 2 && data.id.size() <= 80 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.role is string && data.role.size() >= 1 && data.role.size() <= 80 &&
+        isValidSafeUrl(data.url) &&
+        isValidSafeUrl(data.logoUrl) &&
+        data.publicVisible is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    // Publicly verifiable certificate records (NO PII email or emailHash)
+    match /certificates/{certId} {
+      allow get: if isValidId(certId);
+      allow list: if isAdmin();
+
+      allow create: if isValidId(certId) &&
+        isValidCertificate(incoming()) &&
+        incoming().id == certId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isValidId(certId) &&
+        isValidCertificate(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tier', 'projectTitle', 'teamName', 'issuedDate', 'claimedAt', 'updatedAt'])
+          ) ||
+          (
+            existing().claimedAt == null &&
+            incoming().claimedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['claimedAt', 'updatedAt']) &&
+            exists(/databases/$(database)/documents/adminCertificates/$(certId)) &&
+            getAfter(/databases/$(database)/documents/certificateClaims/$(
+              get(/databases/$(database)/documents/adminCertificates/$(certId)).data.emailHash
+            )).data.claimedAt == request.time
+          )
+        );
+
+      allow delete: if isValidId(certId) && isAdmin();
+    }
+
+    // Claim lookup keyed by SHA-256 hex digest of normalized email (NO plaintext email)
+    match /certificateClaims/{emailHash} {
+      allow get: if isValidEmailHash(emailHash);
+      allow list: if false;
+
+      allow create: if isValidEmailHash(emailHash) &&
+        isValidCertificateClaim(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        existsAfter(/databases/$(database)/documents/certificates/$(incoming().certId));
+
+      allow update: if isValidEmailHash(emailHash) &&
+        isValidCertificateClaim(incoming()) &&
+        incoming().certId == existing().certId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'tier', 'projectTitle', 'teamName', 'issuedDate', 'claimedAt', 'updatedAt'])
+          ) ||
+          (
+            existing().claimedAt == null &&
+            incoming().claimedAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['claimedAt', 'updatedAt']) &&
+            getAfter(/databases/$(database)/documents/certificates/$(existing().certId)).data.claimedAt == request.time
+          )
+        );
+
+      allow delete: if isValidEmailHash(emailHash) && isAdmin();
+    }
+
+    // Private admin-only certificate records containing email PII
+    match /adminCertificates/{certId} {
+      allow get: if isValidId(certId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(certId) &&
+        isValidAdminCertificate(incoming()) &&
+        incoming().id == certId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        existsAfter(/databases/$(database)/documents/certificates/$(certId)) &&
+        existsAfter(/databases/$(database)/documents/certificateClaims/$(incoming().emailHash));
+
+      allow update: if isValidId(certId) &&
+        isValidAdminCertificate(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'emailHash', 'tier', 'projectTitle', 'teamName', 'issuedDate', 'claimedAt', 'updatedAt']);
+
+      allow delete: if isValidId(certId) && isAdmin();
+    }
+
+    // Public partners directory managed by admins
+    match /partners/{partnerId} {
+      allow get: if isValidId(partnerId);
+      allow list: if resource.data.publicVisible == true || isAdmin();
+
+      allow create: if isValidId(partnerId) &&
+        isValidPartner(incoming()) &&
+        incoming().id == partnerId &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+
+      allow update: if isValidId(partnerId) &&
+        isValidPartner(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'url', 'logoUrl', 'publicVisible', 'updatedAt']);
+
+      allow delete: if isValidId(partnerId) && isAdmin();
+    }
+
+    // Closed admins collection (admin access strictly governed by verified Google account allowlist)
+    match /admins/{uid} {
+      allow read, write: if false;
+    }
+  }
+}

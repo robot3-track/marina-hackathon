@@ -7,6 +7,7 @@ import {
   renderCertificateToCanvas,
 } from '../utils/certificateRenderer';
 import { HACKATHON_ASSETS, HACKATHON_URLS } from '../data/hackathonData';
+import { claimCertificateByEmail } from '../services/certificateStore';
 
 interface CertificateClaimPageProps {
   onGoToVerify?: () => void;
@@ -41,23 +42,18 @@ export const CertificateClaimPage: React.FC<CertificateClaimPageProps> = ({
     setLoading(true);
     setErrorMessage('');
     try {
-      const res = await fetch('/api/certificates/claim', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: trimmed }),
-      });
-      const data = await res.json();
-      if (res.ok && data.found && data.certificate) {
-        setCertificate(data.certificate);
+      const result = await claimCertificateByEmail(trimmed);
+      if (result.found && result.certificate) {
+        setCertificate(result.certificate);
       } else {
         setCertificate(null);
         setErrorMessage(
-          data.error ||
+          result.error ||
             'No certificate was found for that email yet. Check back after results on March 28, 2027.'
         );
       }
     } catch {
-      setErrorMessage('Could not connect to the certificate server.');
+      setErrorMessage('Could not connect to the certificate database right now.');
     } finally {
       setLoading(false);
     }

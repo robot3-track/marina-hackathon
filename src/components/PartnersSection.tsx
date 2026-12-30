@@ -5,6 +5,12 @@ interface PartnersSectionProps {
   partners: HackathonPartner[];
 }
 
+function safeHref(url: string): string {
+  if (!url) return '#';
+  if (url.startsWith('/')) return url;
+  return /^https?:\/\//i.test(url) ? url : '#';
+}
+
 export const PartnersSection: React.FC<PartnersSectionProps> = ({ partners }) => {
   if (!partners || partners.length === 0) return null;
 
@@ -29,18 +35,20 @@ export const PartnersSection: React.FC<PartnersSectionProps> = ({ partners }) =>
         </div>
 
         <div className="flex flex-wrap justify-center gap-4">
-          {partners.map((partner) => (
+          {partners.map((partner) => {
+            const safeLogo = partner.logoUrl ? safeHref(partner.logoUrl) : '';
+            return (
             <a
               key={partner.id}
-              href={partner.url}
+              href={safeHref(partner.url)}
               target="_blank"
               rel="noopener noreferrer"
               className="group w-full sm:w-[calc(50%-0.5rem)] lg:w-[calc(33.333%-0.7rem)] rounded-xl border border-[#dfe8f3] bg-white p-5 flex items-center gap-3.5 hover:border-[#9eb9eb] hover:bg-[#f8fbff] transition-colors"
             >
-              {partner.logoUrl ? (
+              {safeLogo && safeLogo !== '#' ? (
                 <div className="w-11 h-11 rounded-lg border border-[#e6edf6] bg-[#f7fbff] p-1.5 flex items-center justify-center flex-shrink-0 overflow-hidden">
                   <img
-                    src={partner.logoUrl}
+                    src={safeLogo}
                     alt={partner.name}
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-contain"
@@ -59,7 +67,8 @@ export const PartnersSection: React.FC<PartnersSectionProps> = ({ partners }) =>
                 <p className="text-xs text-[#525d73] truncate">{partner.role}</p>
               </div>
             </a>
-          ))}
+            );
+          })}
         </div>
       </div>
     </section>

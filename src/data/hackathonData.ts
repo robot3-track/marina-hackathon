@@ -12,7 +12,7 @@ export const HACKATHON_URLS = {
 export const HACKATHON_ASSETS = {
   bannerWide: '/assets/aistudio/Screenshot_2026-12-30_105028_0e3d9781.png',
   bannerSquare: '/assets/aistudio/Screenshot_2026-12-30_105939_44fccab0.png',
-  promoVideo: '/assets/aistudio/submit_by_March_20th__2027___devpost_66cdff75.mp4',
+  promoVideo: '/marina-winter-2027-loop.mp4',
   clubLogo: '/hackclub-marina-logo.png',
   marinaLogo: '/marina-hs-logo-transparent.png',
 } as const;
