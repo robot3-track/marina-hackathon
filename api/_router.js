@@ -1,46 +1,17 @@
-import express, { Request, Response, NextFunction, Router } from 'express';
+import { Router } from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
-export type CertificateTier = 'participant' | 'top10' | 'first_place';
-
-export interface CertificateRecord {
-  id: string;
-  name: string;
-  email: string;
-  tier: CertificateTier;
-  projectTitle: string;
-  teamName: string;
-  issuedDate: string;
-  claimedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-interface AuthConfig {
-  salt: string;
-  hash: string;
-  createdAt: string;
-}
-
-export interface HackathonPartner {
-  id: string;
-  name: string;
-  role: string;
-  url: string;
-  logoUrl?: string;
-}
-
 const SEED_DATA_DIR = path.resolve(process.cwd(), 'data');
 const TMP_DATA_DIR = path.join(os.tmpdir(), 'marina-hackathon-data');
-let activeDataDir: string | null = null;
+let activeDataDir = null;
 
 const DEVPOST_API_URL = 'https://devpost.com/api/hackathons?search=Marina+Winter+STEM';
 const DEVPOST_CACHE_TTL_MS = 60 * 1000;
 
-const DEFAULT_PARTNERS: HackathonPartner[] = [
+const DEFAULT_PARTNERS = [
   {
     id: 'partner-hackclub-marina',
     name: 'Hack Club Marina',
@@ -78,23 +49,23 @@ const DEFAULT_PARTNERS: HackathonPartner[] = [
   },
 ];
 
-const VALID_TIERS = new Set<CertificateTier>(['participant', 'top10', 'first_place']);
+const VALID_TIERS = new Set(['participant', 'top10', 'first_place']);
 const ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const DEFAULT_ISSUED_DATE = 'March 28, 2027';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
-let devpostCache: { fetchedAt: number; payload: Record<string, unknown> } | null = null;
-const revokedTokenHashes = new Set<string>();
-const failedLoginAttempts = new Map<string, { count: number; resetAt: number }>();
+let devpostCache = null;
+const revokedTokenHashes = new Set();
+const failedLoginAttempts = new Map();
 const ephemeralFallbackKey = crypto.randomBytes(32);
 
-function ensureDir(dir: string) {
+function ensureDir(dir) {
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
 }
 
-function getDataDir(): string {
+function getDataDir() {
   if (activeDataDir) return activeDataDir;
   try {
     ensureDir(SEED_DATA_DIR);
@@ -104,7 +75,6 @@ function getDataDir(): string {
     activeDataDir = SEED_DATA_DIR;
   } catch {
     ensureDir(TMP_DATA_DIR);
-    // Seed read-only files into writable tmp dir on first fallback (serverless environments)
     for (const fileName of ['certificates.json', 'partners.json', 'finances.json', 'hackathon-auth.json']) {
       const src = path.join(SEED_DATA_DIR, fileName);
       const dest = path.join(TMP_DATA_DIR, fileName);
@@ -121,11 +91,11 @@ function getDataDir(): string {
   return activeDataDir;
 }
 
-function getDataFile(fileName: string): string {
+function getDataFile(fileName) {
   return path.join(getDataDir(), fileName);
 }
 
-function atomicWriteJson(fileName: string, data: unknown) {
+function atomicWriteJson(fileName, data) {
   const dir = getDataDir();
   ensureDir(dir);
   const resolved = path.resolve(dir, fileName);
@@ -137,27 +107,27 @@ function atomicWriteJson(fileName: string, data: unknown) {
   fs.renameSync(tmpPath, resolved);
 }
 
-function readJsonFile<T>(fileName: string, fallback: T): T {
-  const target = getDataFile(fileName);
-  const seed = path.join(SEED_DATA_DIR, fileName);
-  const readPath = fs.existsSync(target) ? target : fs.existsSync(seed) ? seed : null;
-  if (!readPath) return fallback;
+function readJsonFile(fileName, fallback) {
   try {
-    return JSON.parse(fs.readFileSync(readPath, 'utf8')) as T;
+    const target = getDataFile(fileName);
+    const seed = path.join(SEED_DATA_DIR, fileName);
+    const readPath = fs.existsSync(target) ? target : fs.existsSync(seed) ? seed : null;
+    if (!readPath) return fallback;
+    return JSON.parse(fs.readFileSync(readPath, 'utf8'));
   } catch {
     return fallback;
   }
 }
 
-function stripHtmlTags(input: unknown): string {
+function stripHtmlTags(input) {
   if (typeof input !== 'string') return '';
   return input.replace(/<[^>]*>/g, '').trim();
 }
 
-function readPartners(): HackathonPartner[] {
-  const parsed = readJsonFile<unknown>('partners.json', null);
+function readPartners() {
+  const parsed = readJsonFile('partners.json', null);
   if (Array.isArray(parsed)) {
-    return parsed as HackathonPartner[];
+    return parsed;
   }
   try {
     atomicWriteJson('partners.json', DEFAULT_PARTNERS);
@@ -167,11 +137,11 @@ function readPartners(): HackathonPartner[] {
   return DEFAULT_PARTNERS;
 }
 
-function writePartners(partners: HackathonPartner[]) {
+function writePartners(partners) {
   atomicWriteJson('partners.json', partners);
 }
 
-function isSafeHttpUrl(url: string): boolean {
+function isSafeHttpUrl(url) {
   if (!url) return true;
   if (url.startsWith('/')) return true;
   try {
@@ -205,10 +175,10 @@ function getBaselineHackathon() {
   };
 }
 
-async function fetchLiveDevpost(): Promise<{ live: boolean; syncedAt: string; data: ReturnType<typeof getBaselineHackathon> }> {
+async function fetchLiveDevpost() {
   const now = Date.now();
   if (devpostCache && now - devpostCache.fetchedAt < DEVPOST_CACHE_TTL_MS) {
-    return devpostCache.payload as { live: boolean; syncedAt: string; data: ReturnType<typeof getBaselineHackathon> };
+    return devpostCache.payload;
   }
 
   const controller = new AbortController();
@@ -219,7 +189,7 @@ async function fetchLiveDevpost(): Promise<{ live: boolean; syncedAt: string; da
       headers: { Accept: 'application/json' },
     });
     if (!response.ok) throw new Error('Devpost API error');
-    const json = (await response.json()) as { hackathons?: Array<Record<string, any>> };
+    const json = await response.json();
     const list = Array.isArray(json?.hackathons) ? json.hackathons : [];
     const match =
       list.find((h) => h?.id === 32506) ||
@@ -247,7 +217,7 @@ async function fetchLiveDevpost(): Promise<{ live: boolean; syncedAt: string; da
         timeLeft: typeof match.time_left_to_submission === 'string' ? match.time_left_to_submission : 'Upcoming',
         submissionPeriod: typeof match.submission_period_dates === 'string' ? match.submission_period_dates : 'Jan 01 - Mar 20, 2027',
         themes: Array.isArray(match.themes)
-          ? match.themes.map((t: any) => (typeof t?.name === 'string' ? t.name : '')).filter(Boolean)
+          ? match.themes.map((t) => (typeof t?.name === 'string' ? t.name : '')).filter(Boolean)
           : ['Beginner Friendly', 'Design', 'Open Ended'],
         prizeAmount: stripHtmlTags(match.prize_amount) || '$25',
         prizesCounts: {
@@ -284,10 +254,10 @@ async function fetchLiveDevpost(): Promise<{ live: boolean; syncedAt: string; da
   }
 }
 
-function readCertificates(): CertificateRecord[] {
-  const parsed = readJsonFile<unknown>('certificates.json', null);
+function readCertificates() {
+  const parsed = readJsonFile('certificates.json', null);
   if (Array.isArray(parsed)) {
-    return parsed as CertificateRecord[];
+    return parsed;
   }
   try {
     atomicWriteJson('certificates.json', []);
@@ -297,12 +267,12 @@ function readCertificates(): CertificateRecord[] {
   return [];
 }
 
-function writeCertificates(records: CertificateRecord[]) {
+function writeCertificates(records) {
   atomicWriteJson('certificates.json', records);
 }
 
-function readAuthConfig(): AuthConfig | null {
-  const parsed = readJsonFile<Partial<AuthConfig> | null>('hackathon-auth.json', null);
+function readAuthConfig() {
+  const parsed = readJsonFile('hackathon-auth.json', null);
   if (
     parsed &&
     typeof parsed.salt === 'string' &&
@@ -310,20 +280,20 @@ function readAuthConfig(): AuthConfig | null {
     parsed.salt.length > 0 &&
     parsed.hash.length > 0
   ) {
-    return parsed as AuthConfig;
+    return parsed;
   }
   return null;
 }
 
-function getEnvPin(): string {
+function getEnvPin() {
   return (process.env.DEV_PORTAL_PIN ?? '').trim();
 }
 
-function hashPinScrypt(pin: string, salt: string): Buffer {
+function hashPinScrypt(pin, salt) {
   return crypto.scryptSync(pin, salt, 64);
 }
 
-function verifyPin(candidate: string): boolean {
+function verifyPin(candidate) {
   const cleaned = candidate.trim();
   if (!cleaned) return false;
 
@@ -343,7 +313,7 @@ function verifyPin(candidate: string): boolean {
   return crypto.timingSafeEqual(candidateBuf, storedBuf);
 }
 
-function getSessionSigningKey(): Buffer {
+function getSessionSigningKey() {
   const envPin = getEnvPin();
   if (envPin.length > 0) {
     return crypto.createHmac('sha256', envPin).update('mwsc-session-v1').digest();
@@ -355,11 +325,11 @@ function getSessionSigningKey(): Buffer {
   return ephemeralFallbackKey;
 }
 
-function hashToken(token: string): string {
+function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-function issueSessionToken(): string {
+function issueSessionToken() {
   const payload = JSON.stringify({
     exp: Date.now() + SESSION_TTL_MS,
     jti: crypto.randomBytes(12).toString('base64url'),
@@ -372,7 +342,7 @@ function issueSessionToken(): string {
   return `${payloadB64}.${sig}`;
 }
 
-function verifySessionToken(token: string): boolean {
+function verifySessionToken(token) {
   if (!token || revokedTokenHashes.has(hashToken(token))) return false;
   const parts = token.split('.');
   if (parts.length !== 2) return false;
@@ -383,7 +353,7 @@ function verifySessionToken(token: string): boolean {
     .createHmac('sha256', getSessionSigningKey())
     .update(payloadB64)
     .digest();
-  let providedSig: Buffer;
+  let providedSig;
   try {
     providedSig = Buffer.from(sigB64, 'base64url');
   } catch {
@@ -393,23 +363,21 @@ function verifySessionToken(token: string): boolean {
   if (!crypto.timingSafeEqual(providedSig, expectedSig)) return false;
 
   try {
-    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
-      exp?: unknown;
-    };
+    const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
     return typeof parsed.exp === 'number' && parsed.exp > Date.now();
   } catch {
     return false;
   }
 }
 
-function extractBearerToken(req: Request): string | null {
-  const auth = req.headers.authorization;
-  if (!auth || !auth.startsWith('Bearer ')) return null;
+function extractBearerToken(req) {
+  const auth = req.headers?.authorization;
+  if (!auth || typeof auth !== 'string' || !auth.startsWith('Bearer ')) return null;
   const token = auth.slice(7).trim();
   return token || null;
 }
 
-function requireAdmin(req: Request, res: Response, next: NextFunction) {
+function requireAdmin(req, res, next) {
   const token = extractBearerToken(req);
   if (!token) {
     res.status(401).json({ error: 'Authentication required.' });
@@ -422,7 +390,7 @@ function requireAdmin(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-function generateCertificateId(existingIds: Set<string>): string {
+function generateCertificateId(existingIds) {
   for (let attempt = 0; attempt < 100; attempt++) {
     const bytes = crypto.randomBytes(8);
     let chars = '';
@@ -437,22 +405,22 @@ function generateCertificateId(existingIds: Set<string>): string {
   throw new Error('Could not generate a unique certificate ID');
 }
 
-function normalizeEmail(raw: unknown): string {
+function normalizeEmail(raw) {
   if (typeof raw !== 'string') return '';
   return raw.trim().toLowerCase();
 }
 
-function isValidEmail(email: string): boolean {
+function isValidEmail(email) {
   if (!email || email.length > 254) return false;
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
-function sanitizeText(raw: unknown, maxLen: number): string {
+function sanitizeText(raw, maxLen) {
   if (typeof raw !== 'string') return '';
   return raw.trim().slice(0, maxLen);
 }
 
-function normalizeTier(raw: unknown, fallback: CertificateTier = 'participant'): CertificateTier {
+function normalizeTier(raw, fallback = 'participant') {
   if (typeof raw !== 'string') return fallback;
   const val = raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
   if (
@@ -474,11 +442,11 @@ function normalizeTier(raw: unknown, fallback: CertificateTier = 'participant'):
   ) {
     return 'top10';
   }
-  if (VALID_TIERS.has(val as CertificateTier)) return val as CertificateTier;
+  if (VALID_TIERS.has(val)) return val;
   return fallback;
 }
 
-function toPublicCertificate(record: CertificateRecord) {
+function toPublicCertificate(record) {
   return {
     id: record.id,
     name: record.name,
@@ -490,7 +458,7 @@ function toPublicCertificate(record: CertificateRecord) {
   };
 }
 
-function computeStats(records: CertificateRecord[]) {
+function computeStats(records) {
   let firstPlace = 0;
   let top10 = 0;
   let participant = 0;
@@ -510,11 +478,11 @@ function computeStats(records: CertificateRecord[]) {
   };
 }
 
-function getClientKey(req: Request): string {
+function getClientKey(req) {
   return (req.ip || req.socket?.remoteAddress || 'unknown').toString();
 }
 
-function checkLoginRateLimit(key: string): boolean {
+function checkLoginRateLimit(key) {
   const entry = failedLoginAttempts.get(key);
   if (!entry) return true;
   if (entry.resetAt <= Date.now()) {
@@ -524,7 +492,7 @@ function checkLoginRateLimit(key: string): boolean {
   return entry.count < 15;
 }
 
-function recordLoginFailure(key: string) {
+function recordLoginFailure(key) {
   const now = Date.now();
   const entry = failedLoginAttempts.get(key);
   if (!entry || entry.resetAt <= now) {
@@ -534,11 +502,23 @@ function recordLoginFailure(key: string) {
   }
 }
 
-function clearLoginFailures(key: string) {
+function clearLoginFailures(key) {
   failedLoginAttempts.delete(key);
 }
 
-export function createApiRouter(): Router {
+function parseBodySafe(req) {
+  if (!req.body) return {};
+  if (typeof req.body === 'string') {
+    try {
+      return JSON.parse(req.body);
+    } catch {
+      return {};
+    }
+  }
+  return typeof req.body === 'object' ? req.body : {};
+}
+
+export function createApiRouter() {
   const router = Router();
 
   /* ============================================================
@@ -560,10 +540,11 @@ export function createApiRouter(): Router {
   });
 
   router.post('/admin/partners', requireAdmin, (req, res) => {
-    const name = sanitizeText(req.body?.name, 100);
-    const role = sanitizeText(req.body?.role, 80) || 'Partner';
-    const url = sanitizeText(req.body?.url, 300);
-    const logoUrl = sanitizeText(req.body?.logoUrl, 300);
+    const body = parseBodySafe(req);
+    const name = sanitizeText(body.name, 100);
+    const role = sanitizeText(body.role, 80) || 'Partner';
+    const url = sanitizeText(body.url, 300);
+    const logoUrl = sanitizeText(body.logoUrl, 300);
 
     if (!name) {
       res.status(400).json({ error: 'Partner name is required.' });
@@ -575,7 +556,7 @@ export function createApiRouter(): Router {
     }
 
     const partners = readPartners();
-    const next: HackathonPartner = {
+    const next = {
       id: `partner-${crypto.randomBytes(4).toString('hex')}`,
       name,
       role,
@@ -627,7 +608,8 @@ export function createApiRouter(): Router {
   });
 
   router.post('/certificates/claim', (req, res) => {
-    const email = normalizeEmail(req.body?.email);
+    const body = parseBodySafe(req);
+    const email = normalizeEmail(body.email);
     if (!isValidEmail(email)) {
       res.status(400).json({ found: false, error: 'Please enter a valid email address.' });
       return;
@@ -662,64 +644,78 @@ export function createApiRouter(): Router {
    * ============================================================ */
 
   router.get('/admin/status', (_req, res) => {
-    if (getEnvPin().length > 0) {
-      res.json({ configured: true, source: 'env' });
-      return;
+    try {
+      if (getEnvPin().length > 0) {
+        res.json({ configured: true, source: 'env' });
+        return;
+      }
+      const saved = readAuthConfig();
+      if (saved) {
+        res.json({ configured: true, source: 'setup' });
+        return;
+      }
+      res.json({ configured: false, source: 'none' });
+    } catch {
+      res.status(500).json({ error: 'Unable to check admin status.' });
     }
-    const saved = readAuthConfig();
-    if (saved) {
-      res.json({ configured: true, source: 'setup' });
-      return;
-    }
-    res.json({ configured: false, source: 'none' });
   });
 
   router.post('/admin/setup', (req, res) => {
-    if (getEnvPin().length > 0 || readAuthConfig()) {
-      res.status(409).json({ error: 'Admin PIN is already configured. Please sign in.' });
-      return;
+    try {
+      if (getEnvPin().length > 0 || readAuthConfig()) {
+        res.status(409).json({ error: 'Admin PIN is already configured. Please sign in.' });
+        return;
+      }
+
+      const body = parseBodySafe(req);
+      const pin = typeof body.pin === 'string' ? body.pin.trim() : '';
+      if (pin.length < 4 || pin.length > 64) {
+        res.status(400).json({ error: 'Please choose a PIN or password between 4 and 64 characters.' });
+        return;
+      }
+
+      const salt = crypto.randomBytes(16).toString('hex');
+      const hash = hashPinScrypt(pin, salt).toString('hex');
+      atomicWriteJson('hackathon-auth.json', {
+        salt,
+        hash,
+        createdAt: new Date().toISOString(),
+      });
+
+      const token = issueSessionToken();
+      res.status(201).json({ token, configured: true });
+    } catch {
+      res.status(500).json({ error: 'Could not save admin PIN.' });
     }
-
-    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
-    if (pin.length < 4 || pin.length > 64) {
-      res.status(400).json({ error: 'Please choose a PIN or password between 4 and 64 characters.' });
-      return;
-    }
-
-    const salt = crypto.randomBytes(16).toString('hex');
-    const hash = hashPinScrypt(pin, salt).toString('hex');
-    atomicWriteJson('hackathon-auth.json', {
-      salt,
-      hash,
-      createdAt: new Date().toISOString(),
-    } satisfies AuthConfig);
-
-    const token = issueSessionToken();
-    res.status(201).json({ token, configured: true });
   });
 
   router.post('/admin/login', (req, res) => {
-    const clientKey = getClientKey(req);
-    if (!checkLoginRateLimit(clientKey)) {
-      res.status(429).json({ error: 'Too many incorrect attempts. Please wait 15 minutes and try again.' });
-      return;
-    }
+    try {
+      const clientKey = getClientKey(req);
+      if (!checkLoginRateLimit(clientKey)) {
+        res.status(429).json({ error: 'Too many incorrect attempts. Please wait 15 minutes and try again.' });
+        return;
+      }
 
-    if (getEnvPin().length === 0 && !readAuthConfig()) {
-      res.status(400).json({ error: 'No admin PIN is set up yet. Complete first-time setup first.' });
-      return;
-    }
+      if (getEnvPin().length === 0 && !readAuthConfig()) {
+        res.status(400).json({ error: 'No admin PIN is set up yet. Complete first-time setup first.' });
+        return;
+      }
 
-    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
-    if (!verifyPin(pin)) {
-      recordLoginFailure(clientKey);
-      res.status(401).json({ error: 'Incorrect PIN. Please try again.' });
-      return;
-    }
+      const body = parseBodySafe(req);
+      const pin = typeof body.pin === 'string' ? body.pin.trim() : '';
+      if (!verifyPin(pin)) {
+        recordLoginFailure(clientKey);
+        res.status(401).json({ error: 'Incorrect PIN. Please try again.' });
+        return;
+      }
 
-    clearLoginFailures(clientKey);
-    const token = issueSessionToken();
-    res.json({ token });
+      clearLoginFailures(clientKey);
+      const token = issueSessionToken();
+      res.json({ token });
+    } catch {
+      res.status(500).json({ error: 'Could not verify admin PIN.' });
+    }
   });
 
   router.post('/admin/logout', (req, res) => {
@@ -743,12 +739,13 @@ export function createApiRouter(): Router {
   });
 
   router.post('/admin/certificates', requireAdmin, (req, res) => {
-    const name = sanitizeText(req.body?.name, 120);
-    const email = normalizeEmail(req.body?.email);
-    const tier = normalizeTier(req.body?.tier, 'participant');
-    const projectTitle = sanitizeText(req.body?.projectTitle, 160);
-    const teamName = sanitizeText(req.body?.teamName, 120);
-    const issuedDate = sanitizeText(req.body?.issuedDate, 60) || DEFAULT_ISSUED_DATE;
+    const body = parseBodySafe(req);
+    const name = sanitizeText(body.name, 120);
+    const email = normalizeEmail(body.email);
+    const tier = normalizeTier(body.tier, 'participant');
+    const projectTitle = sanitizeText(body.projectTitle, 160);
+    const teamName = sanitizeText(body.teamName, 120);
+    const issuedDate = sanitizeText(body.issuedDate, 60) || DEFAULT_ISSUED_DATE;
 
     if (!name) {
       res.status(400).json({ error: 'Recipient full name is required.' });
@@ -767,7 +764,7 @@ export function createApiRouter(): Router {
 
     const existingIds = new Set(records.map((r) => r.id.toUpperCase()));
     const nowIso = new Date().toISOString();
-    const newRecord: CertificateRecord = {
+    const newRecord = {
       id: generateCertificateId(existingIds),
       name,
       email,
@@ -786,7 +783,8 @@ export function createApiRouter(): Router {
   });
 
   router.post('/admin/certificates/bulk', requireAdmin, (req, res) => {
-    const rows = Array.isArray(req.body?.rows) ? req.body.rows : null;
+    const body = parseBodySafe(req);
+    const rows = Array.isArray(body.rows) ? body.rows : null;
     if (!rows || rows.length === 0) {
       res.status(400).json({ error: 'No rows provided for import.' });
       return;
@@ -796,16 +794,16 @@ export function createApiRouter(): Router {
       return;
     }
 
-    const defaultTier = normalizeTier(req.body?.defaultTier, 'participant');
-    const defaultIssuedDate = sanitizeText(req.body?.defaultIssuedDate, 60) || DEFAULT_ISSUED_DATE;
+    const defaultTier = normalizeTier(body.defaultTier, 'participant');
+    const defaultIssuedDate = sanitizeText(body.defaultIssuedDate, 60) || DEFAULT_ISSUED_DATE;
 
     const records = readCertificates();
     const existingEmails = new Set(records.map((r) => r.email.toLowerCase()));
     const existingIds = new Set(records.map((r) => r.id.toUpperCase()));
 
-    const created: CertificateRecord[] = [];
-    const skipped: string[] = [];
-    const errors: string[] = [];
+    const created = [];
+    const skipped = [];
+    const errors = [];
     const nowIso = new Date().toISOString();
 
     for (let i = 0; i < rows.length; i++) {
@@ -875,16 +873,17 @@ export function createApiRouter(): Router {
       return;
     }
 
+    const body = parseBodySafe(req);
     const current = records[idx];
-    const nextName = req.body?.name !== undefined ? sanitizeText(req.body.name, 120) : current.name;
-    const nextEmail = req.body?.email !== undefined ? normalizeEmail(req.body.email) : current.email;
-    const nextTier = req.body?.tier !== undefined ? normalizeTier(req.body.tier, current.tier) : current.tier;
+    const nextName = body.name !== undefined ? sanitizeText(body.name, 120) : current.name;
+    const nextEmail = body.email !== undefined ? normalizeEmail(body.email) : current.email;
+    const nextTier = body.tier !== undefined ? normalizeTier(body.tier, current.tier) : current.tier;
     const nextProjectTitle =
-      req.body?.projectTitle !== undefined ? sanitizeText(req.body.projectTitle, 160) : current.projectTitle;
+      body.projectTitle !== undefined ? sanitizeText(body.projectTitle, 160) : current.projectTitle;
     const nextTeamName =
-      req.body?.teamName !== undefined ? sanitizeText(req.body.teamName, 120) : current.teamName;
+      body.teamName !== undefined ? sanitizeText(body.teamName, 120) : current.teamName;
     const nextIssuedDate =
-      req.body?.issuedDate !== undefined ? sanitizeText(req.body.issuedDate, 60) || DEFAULT_ISSUED_DATE : current.issuedDate;
+      body.issuedDate !== undefined ? sanitizeText(body.issuedDate, 60) || DEFAULT_ISSUED_DATE : current.issuedDate;
 
     if (!nextName) {
       res.status(400).json({ error: 'Recipient name cannot be empty.' });
@@ -901,7 +900,7 @@ export function createApiRouter(): Router {
       return;
     }
 
-    const updated: CertificateRecord = {
+    const updated = {
       ...current,
       name: nextName,
       email: nextEmail,
@@ -937,7 +936,7 @@ export function createApiRouter(): Router {
   });
 
   router.get('/finances', (_req, res) => {
-    const data = readJsonFile<unknown>('finances.json', []);
+    const data = readJsonFile('finances.json', []);
     res.json(Array.isArray(data) ? data : []);
   });
 
@@ -946,14 +945,10 @@ export function createApiRouter(): Router {
     res.status(404).json({ error: 'API endpoint not found.' });
   });
 
-  return router;
-}
+  // Always return JSON errors for unexpected middleware/route failures
+  router.use((_err, _req, res, _next) => {
+    res.status(500).json({ error: 'Internal server error.' });
+  });
 
-export function createApiApp() {
-  const app = express();
-  app.set('trust proxy', 1);
-  app.use(express.json({ limit: '2mb' }));
-  const router = createApiRouter();
-  app.use('/api', router);
-  return app;
+  return router;
 }
