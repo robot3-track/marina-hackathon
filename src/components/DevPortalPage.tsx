@@ -141,9 +141,20 @@ export const DevPortalPage: React.FC = () => {
 
   useEffect(() => {
     fetch('/api/admin/status')
-      .then((res) => res.json())
-      .then((data: AdminStatusResponse) => setAuthStatus(data))
-      .catch(() => setAuthStatus({ configured: true, source: 'env' }));
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const data = (await res.json()) as AdminStatusResponse;
+        setAuthStatus(data);
+      })
+      .catch((err) => {
+        const detail = err instanceof Error ? err.message : 'unreachable';
+        setAuthStatus({ configured: true, source: 'env' });
+        setAuthError(
+          `Admin API could not be reached (${detail}). Please make sure the server is running and redeployed.`
+        );
+      });
   }, []);
 
   const authHeaders = useCallback(
@@ -260,9 +271,19 @@ export const DevPortalPage: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pin: pinInput.trim() }),
       });
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: { token?: string; error?: string } = {};
+      try {
+        data = rawText ? (JSON.parse(rawText) as { token?: string; error?: string }) : {};
+      } catch {
+        data = {};
+      }
       if (!res.ok || !data.token) {
-        setAuthError(data.error || 'Could not unlock Dev Portal.');
+        if (res.status === 404) {
+          setAuthError('Admin API endpoint returned 404. Please redeploy the app with backend routes enabled.');
+        } else {
+          setAuthError(data.error || `Could not unlock Dev Portal (HTTP ${res.status}).`);
+        }
         return;
       }
       setToken(data.token);
