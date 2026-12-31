@@ -9,8 +9,8 @@ export interface LanguageOption {
 export const POPULAR_LANGUAGES: LanguageOption[] = [
   { code: 'en', name: 'English', nativeName: 'English', shortLabel: 'EN' },
   { code: 'es', name: 'Spanish', nativeName: 'Español', shortLabel: 'ES' },
-  { code: 'zh-CN', name: 'Chinese (Simplified)', nativeName: '简体中文', shortLabel: '简中' },
   { code: 'zh-TW', name: 'Chinese (Traditional)', nativeName: '繁體中文', shortLabel: '繁中' },
+  { code: 'zh-CN', name: 'Chinese (Simplified)', nativeName: '简体中文', shortLabel: '简中' },
   { code: 'ja', name: 'Japanese', nativeName: '日本語', shortLabel: 'JA' },
   { code: 'ko', name: 'Korean', nativeName: '한국어', shortLabel: 'KO' },
   { code: 'vi', name: 'Vietnamese', nativeName: 'Tiếng Việt', shortLabel: 'VI' },
@@ -28,6 +28,382 @@ export const POPULAR_LANGUAGES: LanguageOption[] = [
   { code: 'th', name: 'Thai', nativeName: 'ไทย', shortLabel: 'TH' },
   { code: 'pl', name: 'Polish', nativeName: 'Polski', shortLabel: 'PL' },
 ];
+
+export const SITE_ORIGIN = 'https://hackathon.marinahackclub.com';
+
+export const NON_LANG_ROUTE_SEGMENTS = new Set([
+  'overview',
+  'about',
+  'schedule',
+  'rules',
+  'prizes',
+  'partners',
+  'claim',
+  'verify',
+  'instagram',
+  'dev-portal',
+  'president',
+  '404',
+  'index.html',
+  'api',
+  'assets',
+]);
+
+// All Google Translate language names & codes mapped to canonical URL/BCP-47 codes
+export const LANG_ALIAS_TO_CODE: Record<string, string> = {
+  afrikaans: 'af',
+  af: 'af',
+  albanian: 'sq',
+  sq: 'sq',
+  amharic: 'am',
+  am: 'am',
+  arabic: 'ar',
+  ar: 'ar',
+  armenian: 'hy',
+  hy: 'hy',
+  assamese: 'as',
+  as: 'as',
+  aymara: 'ay',
+  ay: 'ay',
+  azerbaijani: 'az',
+  az: 'az',
+  bambara: 'bm',
+  bm: 'bm',
+  basque: 'eu',
+  eu: 'eu',
+  belarusian: 'be',
+  be: 'be',
+  bengali: 'bn',
+  bangla: 'bn',
+  bn: 'bn',
+  bhojpuri: 'bho',
+  bho: 'bho',
+  bosnian: 'bs',
+  bs: 'bs',
+  bulgarian: 'bg',
+  bg: 'bg',
+  burmese: 'my',
+  myanmar: 'my',
+  my: 'my',
+  catalan: 'ca',
+  ca: 'ca',
+  cebuano: 'ceb',
+  ceb: 'ceb',
+  chichewa: 'ny',
+  nyanja: 'ny',
+  ny: 'ny',
+  chinese: 'zh-CN',
+  mandarin: 'zh-CN',
+  'chinese (simplified)': 'zh-CN',
+  'simplified chinese': 'zh-CN',
+  'chinese simplified': 'zh-CN',
+  'zh-cn': 'zh-CN',
+  'zh-hans': 'zh-CN',
+  'chinese (traditional)': 'zh-TW',
+  'traditional chinese': 'zh-TW',
+  'chinese traditional': 'zh-TW',
+  cantonese: 'zh-TW',
+  taiwanese: 'zh-TW',
+  taiwan: 'zh-TW',
+  'zh-tw': 'zh-TW',
+  'zh-hk': 'zh-TW',
+  'zh-mo': 'zh-TW',
+  'zh-hant': 'zh-TW',
+  corsican: 'co',
+  co: 'co',
+  croatian: 'hr',
+  hr: 'hr',
+  czech: 'cs',
+  cs: 'cs',
+  danish: 'da',
+  da: 'da',
+  dhivehi: 'dv',
+  divehi: 'dv',
+  dv: 'dv',
+  dogri: 'doi',
+  doi: 'doi',
+  dutch: 'nl',
+  nl: 'nl',
+  english: 'en',
+  en: 'en',
+  esperanto: 'eo',
+  eo: 'eo',
+  estonian: 'et',
+  et: 'et',
+  ewe: 'ee',
+  ee: 'ee',
+  filipino: 'tl',
+  tagalog: 'tl',
+  fil: 'tl',
+  tl: 'tl',
+  finnish: 'fi',
+  fi: 'fi',
+  french: 'fr',
+  fr: 'fr',
+  frisian: 'fy',
+  fy: 'fy',
+  galician: 'gl',
+  gl: 'gl',
+  georgian: 'ka',
+  ka: 'ka',
+  german: 'de',
+  de: 'de',
+  greek: 'el',
+  el: 'el',
+  guarani: 'gn',
+  gn: 'gn',
+  gujarati: 'gu',
+  gu: 'gu',
+  'haitian creole': 'ht',
+  haitian: 'ht',
+  ht: 'ht',
+  hausa: 'ha',
+  ha: 'ha',
+  hawaiian: 'haw',
+  haw: 'haw',
+  hebrew: 'he',
+  he: 'he',
+  iw: 'he',
+  hindi: 'hi',
+  hi: 'hi',
+  hmong: 'hmn',
+  hmn: 'hmn',
+  hungarian: 'hu',
+  hu: 'hu',
+  icelandic: 'is',
+  is: 'is',
+  igbo: 'ig',
+  ig: 'ig',
+  ilocano: 'ilo',
+  ilo: 'ilo',
+  indonesian: 'id',
+  id: 'id',
+  irish: 'ga',
+  ga: 'ga',
+  italian: 'it',
+  it: 'it',
+  japanese: 'ja',
+  ja: 'ja',
+  javanese: 'jw',
+  jw: 'jw',
+  jv: 'jw',
+  kannada: 'kn',
+  kn: 'kn',
+  kazakh: 'kk',
+  kk: 'kk',
+  khmer: 'km',
+  cambodian: 'km',
+  km: 'km',
+  kinyarwanda: 'rw',
+  rw: 'rw',
+  konkani: 'gom',
+  gom: 'gom',
+  korean: 'ko',
+  ko: 'ko',
+  krio: 'kri',
+  kri: 'kri',
+  kurdish: 'ku',
+  ku: 'ku',
+  ckb: 'ckb',
+  kyrgyz: 'ky',
+  ky: 'ky',
+  lao: 'lo',
+  lo: 'lo',
+  latin: 'la',
+  la: 'la',
+  latvian: 'lv',
+  lv: 'lv',
+  lingala: 'ln',
+  ln: 'ln',
+  lithuanian: 'lt',
+  lt: 'lt',
+  luganda: 'lg',
+  lg: 'lg',
+  luxembourgish: 'lb',
+  lb: 'lb',
+  macedonian: 'mk',
+  mk: 'mk',
+  maithili: 'mai',
+  mai: 'mai',
+  malagasy: 'mg',
+  mg: 'mg',
+  malay: 'ms',
+  ms: 'ms',
+  malayalam: 'ml',
+  ml: 'ml',
+  maltese: 'mt',
+  mt: 'mt',
+  maori: 'mi',
+  mi: 'mi',
+  marathi: 'mr',
+  mr: 'mr',
+  'mni-mtei': 'mni-Mtei',
+  lus: 'lus',
+  mongolian: 'mn',
+  mn: 'mn',
+  nepali: 'ne',
+  ne: 'ne',
+  norwegian: 'no',
+  no: 'no',
+  nb: 'no',
+  odia: 'or',
+  oriya: 'or',
+  or: 'or',
+  oromo: 'om',
+  om: 'om',
+  pashto: 'ps',
+  ps: 'ps',
+  persian: 'fa',
+  farsi: 'fa',
+  fa: 'fa',
+  polish: 'pl',
+  pl: 'pl',
+  portuguese: 'pt',
+  pt: 'pt',
+  punjabi: 'pa',
+  pa: 'pa',
+  quechua: 'qu',
+  qu: 'qu',
+  romanian: 'ro',
+  ro: 'ro',
+  russian: 'ru',
+  ru: 'ru',
+  samoan: 'sm',
+  sm: 'sm',
+  sanskrit: 'sa',
+  sa: 'sa',
+  'scots gaelic': 'gd',
+  'scottish gaelic': 'gd',
+  gd: 'gd',
+  sepedi: 'nso',
+  nso: 'nso',
+  serbian: 'sr',
+  sr: 'sr',
+  sesotho: 'st',
+  st: 'st',
+  shona: 'sn',
+  sn: 'sn',
+  sindhi: 'sd',
+  sd: 'sd',
+  sinhala: 'si',
+  sinhalese: 'si',
+  si: 'si',
+  slovak: 'sk',
+  sk: 'sk',
+  slovenian: 'sl',
+  sl: 'sl',
+  somali: 'so',
+  so: 'so',
+  spanish: 'es',
+  es: 'es',
+  sundanese: 'su',
+  su: 'su',
+  swahili: 'sw',
+  sw: 'sw',
+  swedish: 'sv',
+  sv: 'sv',
+  tajik: 'tg',
+  tg: 'tg',
+  tamil: 'ta',
+  ta: 'ta',
+  tatar: 'tt',
+  tt: 'tt',
+  telugu: 'te',
+  te: 'te',
+  thai: 'th',
+  th: 'th',
+  tigrinya: 'ti',
+  ti: 'ti',
+  tsonga: 'ts',
+  ts: 'ts',
+  turkish: 'tr',
+  tr: 'tr',
+  turkmen: 'tk',
+  tk: 'tk',
+  twi: 'ak',
+  ak: 'ak',
+  ukrainian: 'uk',
+  uk: 'uk',
+  urdu: 'ur',
+  ur: 'ur',
+  uyghur: 'ug',
+  ug: 'ug',
+  uzbek: 'uz',
+  uz: 'uz',
+  vietnamese: 'vi',
+  vi: 'vi',
+  welsh: 'cy',
+  cy: 'cy',
+  xhosa: 'xh',
+  xh: 'xh',
+  yiddish: 'yi',
+  yi: 'yi',
+  yoruba: 'yo',
+  yo: 'yo',
+  zulu: 'zu',
+  zu: 'zu',
+};
+
+export function resolveCanonicalLangCode(langOrName: string): string | null {
+  const normalized = langOrName.trim().toLowerCase().replace(/_/g, '-');
+  if (!normalized) return null;
+  if (LANG_ALIAS_TO_CODE[normalized]) {
+    return LANG_ALIAS_TO_CODE[normalized];
+  }
+  const base = normalized.split('-')[0];
+  if (base !== 'zh' && LANG_ALIAS_TO_CODE[base]) {
+    return LANG_ALIAS_TO_CODE[base];
+  }
+  return null;
+}
+
+export function matchUrlLanguageCode(segment: string): string | null {
+  const cleaned = segment.trim().toLowerCase().replace(/_/g, '-');
+  if (!cleaned || NON_LANG_ROUTE_SEGMENTS.has(cleaned)) return null;
+  if (LANG_ALIAS_TO_CODE[cleaned]) {
+    return LANG_ALIAS_TO_CODE[cleaned];
+  }
+  return null;
+}
+
+export function resolveLanguageFromPath(pathname: string): {
+  urlLang: string | null;
+  subPath: string;
+} {
+  const segments = pathname.split('/').filter(Boolean);
+  if (segments.length === 0) {
+    return { urlLang: null, subPath: '/' };
+  }
+
+  const matched = matchUrlLanguageCode(segments[0]);
+  if (matched) {
+    const rest = segments.slice(1).join('/');
+    return {
+      urlLang: matched,
+      subPath: rest ? `/${rest}` : '/',
+    };
+  }
+
+  return {
+    urlLang: null,
+    subPath: `/${segments.join('/')}`,
+  };
+}
+
+export function buildLocalizedPath(subPath: string, langCode: string | null): string {
+  const cleanSub =
+    !subPath || subPath === '/' || subPath === '/index.html'
+      ? ''
+      : subPath.startsWith('/')
+      ? subPath
+      : `/${subPath}`;
+
+  if (!langCode || langCode === 'auto') {
+    return cleanSub || '/';
+  }
+
+  return cleanSub ? `/${langCode}${cleanSub}` : `/${langCode}`;
+}
 
 export const RTL_LANG_KEYS = new Set([
   'ar',
@@ -62,20 +438,22 @@ export function isEnglishLanguage(lang: string): boolean {
 }
 
 export function getShortLanguageBadge(lang: string): string {
+  const canonical = resolveCanonicalLangCode(lang) || lang;
   const matched = POPULAR_LANGUAGES.find(
     (item) =>
-      item.code.toLowerCase() === lang.toLowerCase() ||
+      item.code.toLowerCase() === canonical.toLowerCase() ||
       item.name.toLowerCase() === lang.toLowerCase()
   );
   if (matched) return matched.shortLabel;
-  const cleaned = lang.replace(/[^a-zA-Z\u00C0-\u024F]/g, '').slice(0, 3).toUpperCase();
+  const cleaned = canonical.replace(/[^a-zA-Z\u00C0-\u024F]/g, '').slice(0, 3).toUpperCase();
   return cleaned || 'LANG';
 }
 
 export function getLanguageDisplayName(lang: string): string {
+  const canonical = resolveCanonicalLangCode(lang) || lang;
   const matched = POPULAR_LANGUAGES.find(
     (item) =>
-      item.code.toLowerCase() === lang.toLowerCase() ||
+      item.code.toLowerCase() === canonical.toLowerCase() ||
       item.name.toLowerCase() === lang.toLowerCase()
   );
   if (matched) return matched.name;

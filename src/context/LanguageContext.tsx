@@ -8,9 +8,12 @@ import React, {
   useState,
 } from 'react';
 import {
+  buildLocalizedPath,
   inferClientLocaleFallback,
   isEnglishLanguage,
   isRtlLanguage,
+  resolveCanonicalLangCode,
+  resolveLanguageFromPath,
 } from '../data/languages';
 
 const PREF_STORAGE_KEY = 'mwsc_lang_pref';
@@ -30,9 +33,13 @@ const TRANSLATABLE_ATTRS = ['placeholder', 'aria-label', 'title'] as const;
 interface LanguageContextValue {
   /** 'auto' or explicit language code/name */
   preference: string;
+  /** Language prefix parsed from the current URL (e.g. 'zh-TW'), if any */
+  urlLanguage: string | null;
   /** Resolved language code or name currently displayed */
   resolvedLanguage: string;
-  /** Detected country code (e.g. 'US', 'MX', 'JP') if known */
+  /** Shareable localized path for the current page (e.g. '/zh-TW/schedule') */
+  localizedPath: string;
+  /** Detected country code (e.g. 'US', 'MX', 'TW') if known */
   detectedCountry: string | null;
   /** Detected language code for the user's location */
   detectedLanguage: string;
@@ -43,6 +50,14 @@ interface LanguageContextValue {
 }
 
 const LanguageContext = createContext<LanguageContextValue | null>(null);
+
+function getInitialUrlLanguage(): string | null {
+  if (typeof window === 'undefined') return null;
+  const fromPath = resolveLanguageFromPath(window.location.pathname).urlLang;
+  if (fromPath) return fromPath;
+  const injected = (window as { __INITIAL_URL_LANG__?: unknown }).__INITIAL_URL_LANG__;
+  return typeof injected === 'string' && injected.trim() ? injected.trim() : null;
+}
 
 function shouldSkipText(raw: string): boolean {
   const trimmed = raw.trim();
@@ -104,7 +119,10 @@ function writeStoredCache(cache: Record<string, Record<string, string>>) {
 }
 
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [urlLanguage, setUrlLanguage] = useState<string | null>(getInitialUrlLanguage);
   const [preference, setPreference] = useState<string>(() => {
+    const initialUrlLang = getInitialUrlLanguage();
+    if (initialUrlLang) return initialUrlLang;
     try {
       return localStorage.getItem(PREF_STORAGE_KEY) || 'auto';
     } catch {
@@ -127,9 +145,37 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const debounceTimerRef = useRef<number | null>(null);
 
   const resolvedLanguage = useMemo(() => {
+    if (urlLanguage) return urlLanguage;
     if (preference && preference !== 'auto') return preference;
     return detectedLanguage || 'en';
-  }, [preference, detectedLanguage]);
+  }, [urlLanguage, preference, detectedLanguage]);
+
+  const localizedPath = useMemo(() => {
+    if (typeof window === 'undefined') return '/';
+    const { subPath } = resolveLanguageFromPath(window.location.pathname);
+    const canonical =
+      resolveCanonicalLangCode(resolvedLanguage) || resolvedLanguage.trim() || 'en';
+    return buildLocalizedPath(subPath, canonical);
+  }, [resolvedLanguage]);
+
+  // Sync URL prefix on browser back/forward navigation
+  useEffect(() => {
+    const handlePopState = () => {
+      const nextUrlLang = resolveLanguageFromPath(window.location.pathname).urlLang;
+      setUrlLanguage(nextUrlLang);
+      if (nextUrlLang) {
+        setPreference(nextUrlLang);
+      } else {
+        try {
+          setPreference(localStorage.getItem(PREF_STORAGE_KEY) || 'auto');
+        } catch {
+          setPreference('auto');
+        }
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   // Detect user's location-based language on startup
   useEffect(() => {
@@ -178,29 +224,60 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const setLanguage = useCallback((nextLang: string) => {
     const trimmed = nextLang.trim() || 'auto';
     setTranslationError('');
-    setPreference(trimmed);
+
+    if (trimmed === 'auto') {
+      setUrlLanguage(null);
+      setPreference('auto');
+      try {
+        localStorage.setItem(PREF_STORAGE_KEY, 'auto');
+      } catch {
+        // Ignore storage errors
+      }
+      if (typeof window !== 'undefined') {
+        const { subPath } = resolveLanguageFromPath(window.location.pathname);
+        const targetPath = buildLocalizedPath(subPath, null);
+        if (window.location.pathname !== targetPath) {
+          window.history.pushState(window.history.state, '', targetPath);
+        }
+      }
+      return;
+    }
+
+    const canonical = resolveCanonicalLangCode(trimmed) || trimmed;
+    setUrlLanguage(canonical);
+    setPreference(canonical);
     try {
-      localStorage.setItem(PREF_STORAGE_KEY, trimmed);
+      localStorage.setItem(PREF_STORAGE_KEY, canonical);
     } catch {
       // Ignore storage errors
+    }
+
+    if (typeof window !== 'undefined') {
+      const { subPath } = resolveLanguageFromPath(window.location.pathname);
+      const targetPath = buildLocalizedPath(subPath, canonical);
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState(window.history.state, '', targetPath);
+      }
     }
   }, []);
 
   const clearError = useCallback(() => setTranslationError(''), []);
 
-  const collectAndApply = useCallback(
-    async (targetLang: string, runId: number) => {
-      if (typeof document === 'undefined' || !document.body) return;
+  const collectAndApply = useCallback(async (targetLang: string, runId: number) => {
+    if (typeof document === 'undefined' || !document.body) return;
 
-      const englishMode = isEnglishLanguage(targetLang);
-      const langKey = targetLang.trim().toLowerCase();
-      const langCache = (cacheRef.current[langKey] ??= {});
+    const englishMode = isEnglishLanguage(targetLang);
+    const langKey = targetLang.trim().toLowerCase();
+    const langCache = (cacheRef.current[langKey] ??= {});
 
-      const textNodes: Text[] = [];
-      const attrElements: Element[] = [];
-      const missingSet = new Set<string>();
+    const textNodes: Text[] = [];
+    const attrElements: Element[] = [];
+    const missingSet = new Set<string>();
 
-      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    const walker = document.createTreeWalker(
+      document.body,
+      NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+      {
         acceptNode(node) {
           if (node.nodeType === Node.ELEMENT_NODE) {
             const el = node as Element;
@@ -211,191 +288,189 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           }
           return NodeFilter.FILTER_ACCEPT;
         },
-      });
+      }
+    );
 
-      let current: Node | null = walker.currentNode;
-      while (current) {
-        if (current.nodeType === Node.TEXT_NODE) {
-          const textNode = current as Text;
-          if (!hasNoTranslateAncestor(textNode)) {
-            const liveVal = textNode.nodeValue ?? '';
-            if (!originalTextMap.current.has(textNode)) {
+    let current: Node | null = walker.currentNode;
+    while (current) {
+      if (current.nodeType === Node.TEXT_NODE) {
+        const textNode = current as Text;
+        if (!hasNoTranslateAncestor(textNode)) {
+          const liveVal = textNode.nodeValue ?? '';
+          if (!originalTextMap.current.has(textNode)) {
+            originalTextMap.current.set(textNode, liveVal);
+          } else {
+            const lastApplied = appliedTextMap.current.get(textNode);
+            const savedOrig = originalTextMap.current.get(textNode);
+            if (lastApplied !== undefined && liveVal !== lastApplied && liveVal !== savedOrig) {
               originalTextMap.current.set(textNode, liveVal);
-            } else {
-              const lastApplied = appliedTextMap.current.get(textNode);
-              const savedOrig = originalTextMap.current.get(textNode);
-              if (lastApplied !== undefined && liveVal !== lastApplied && liveVal !== savedOrig) {
-                originalTextMap.current.set(textNode, liveVal);
-                appliedTextMap.current.delete(textNode);
-              }
-            }
-            const orig = originalTextMap.current.get(textNode) ?? '';
-            if (!shouldSkipText(orig)) {
-              textNodes.push(textNode);
+              appliedTextMap.current.delete(textNode);
             }
           }
-        } else if (current.nodeType === Node.ELEMENT_NODE) {
-          const el = current as Element;
-          let hasAnyAttr = false;
-          for (const attr of TRANSLATABLE_ATTRS) {
-            const val = el.getAttribute(attr);
-            if (!val) continue;
-            hasAnyAttr = true;
-            let origAttrs = originalAttrMap.current.get(el);
-            if (!origAttrs) {
-              origAttrs = {};
-              originalAttrMap.current.set(el, origAttrs);
-            }
-            const appliedAttrs = appliedAttrMap.current.get(el);
-            if (origAttrs[attr] === undefined) {
-              origAttrs[attr] = val;
-            } else if (
-              appliedAttrs?.[attr] !== undefined &&
-              val !== appliedAttrs[attr] &&
-              val !== origAttrs[attr]
-            ) {
-              origAttrs[attr] = val;
-              delete appliedAttrs[attr];
-            }
-          }
-          if (hasAnyAttr) {
-            attrElements.push(el);
+          const orig = originalTextMap.current.get(textNode) ?? '';
+          if (!shouldSkipText(orig)) {
+            textNodes.push(textNode);
           }
         }
-        current = walker.nextNode();
+      } else if (current.nodeType === Node.ELEMENT_NODE) {
+        const el = current as Element;
+        let hasAnyAttr = false;
+        for (const attr of TRANSLATABLE_ATTRS) {
+          const val = el.getAttribute(attr);
+          if (!val) continue;
+          hasAnyAttr = true;
+          let origAttrs = originalAttrMap.current.get(el);
+          if (!origAttrs) {
+            origAttrs = {};
+            originalAttrMap.current.set(el, origAttrs);
+          }
+          const appliedAttrs = appliedAttrMap.current.get(el);
+          if (origAttrs[attr] === undefined) {
+            origAttrs[attr] = val;
+          } else if (
+            appliedAttrs?.[attr] !== undefined &&
+            val !== appliedAttrs[attr] &&
+            val !== origAttrs[attr]
+          ) {
+            origAttrs[attr] = val;
+            delete appliedAttrs[attr];
+          }
+        }
+        if (hasAnyAttr) {
+          attrElements.push(el);
+        }
+      }
+      current = walker.nextNode();
+    }
+
+    const applyKnownToDom = () => {
+      for (const textNode of textNodes) {
+        const orig = originalTextMap.current.get(textNode);
+        if (orig === undefined) continue;
+
+        if (englishMode) {
+          if (textNode.nodeValue !== orig) {
+            textNode.nodeValue = orig;
+          }
+          appliedTextMap.current.delete(textNode);
+          continue;
+        }
+
+        const { lead, core, trail } = splitWhitespace(orig);
+        const translatedCore = langCache[core];
+        if (translatedCore) {
+          const nextVal = `${lead}${translatedCore}${trail}`;
+          if (textNode.nodeValue !== nextVal) {
+            textNode.nodeValue = nextVal;
+          }
+          appliedTextMap.current.set(textNode, nextVal);
+        } else if (!inFlightKeysRef.current.has(`${langKey}::${core}`)) {
+          missingSet.add(core);
+        }
       }
 
-      // Apply cached translations or restore English
-      const applyKnownToDom = () => {
-        for (const textNode of textNodes) {
-          const orig = originalTextMap.current.get(textNode);
-          if (orig === undefined) continue;
+      for (const el of attrElements) {
+        const origAttrs = originalAttrMap.current.get(el);
+        if (!origAttrs) continue;
+        let appliedAttrs = appliedAttrMap.current.get(el);
+        if (!appliedAttrs && !englishMode) {
+          appliedAttrs = {};
+          appliedAttrMap.current.set(el, appliedAttrs);
+        }
+
+        for (const attr of TRANSLATABLE_ATTRS) {
+          const origVal = origAttrs[attr];
+          if (origVal === undefined) continue;
 
           if (englishMode) {
-            if (textNode.nodeValue !== orig) {
-              textNode.nodeValue = orig;
+            if (el.getAttribute(attr) !== origVal) {
+              el.setAttribute(attr, origVal);
             }
-            appliedTextMap.current.delete(textNode);
+            if (appliedAttrs) delete appliedAttrs[attr];
             continue;
           }
 
-          const { lead, core, trail } = splitWhitespace(orig);
+          if (shouldSkipText(origVal)) continue;
+          const { lead, core, trail } = splitWhitespace(origVal);
           const translatedCore = langCache[core];
           if (translatedCore) {
             const nextVal = `${lead}${translatedCore}${trail}`;
-            if (textNode.nodeValue !== nextVal) {
-              textNode.nodeValue = nextVal;
+            if (el.getAttribute(attr) !== nextVal) {
+              el.setAttribute(attr, nextVal);
             }
-            appliedTextMap.current.set(textNode, nextVal);
+            if (appliedAttrs) appliedAttrs[attr] = nextVal;
           } else if (!inFlightKeysRef.current.has(`${langKey}::${core}`)) {
             missingSet.add(core);
           }
         }
-
-        for (const el of attrElements) {
-          const origAttrs = originalAttrMap.current.get(el);
-          if (!origAttrs) continue;
-          let appliedAttrs = appliedAttrMap.current.get(el);
-          if (!appliedAttrs && !englishMode) {
-            appliedAttrs = {};
-            appliedAttrMap.current.set(el, appliedAttrs);
-          }
-
-          for (const attr of TRANSLATABLE_ATTRS) {
-            const origVal = origAttrs[attr];
-            if (origVal === undefined) continue;
-
-            if (englishMode) {
-              if (el.getAttribute(attr) !== origVal) {
-                el.setAttribute(attr, origVal);
-              }
-              if (appliedAttrs) delete appliedAttrs[attr];
-              continue;
-            }
-
-            if (shouldSkipText(origVal)) continue;
-            const { lead, core, trail } = splitWhitespace(origVal);
-            const translatedCore = langCache[core];
-            if (translatedCore) {
-              const nextVal = `${lead}${translatedCore}${trail}`;
-              if (el.getAttribute(attr) !== nextVal) {
-                el.setAttribute(attr, nextVal);
-              }
-              if (appliedAttrs) appliedAttrs[attr] = nextVal;
-            } else if (!inFlightKeysRef.current.has(`${langKey}::${core}`)) {
-              missingSet.add(core);
-            }
-          }
-        }
-
-        if (observerRef.current) {
-          observerRef.current.takeRecords();
-        }
-      };
-
-      applyKnownToDom();
-      if (englishMode || missingSet.size === 0) {
-        return;
       }
 
-      const missingList = Array.from(missingSet);
+      if (observerRef.current) {
+        observerRef.current.takeRecords();
+      }
+    };
+
+    applyKnownToDom();
+    if (englishMode || missingSet.size === 0) {
+      return;
+    }
+
+    const missingList = Array.from(missingSet);
+    for (const s of missingList) {
+      inFlightKeysRef.current.add(`${langKey}::${s}`);
+    }
+
+    setIsTranslating(true);
+    try {
+      const CHUNK_SIZE = 55;
+      for (let i = 0; i < missingList.length; i += CHUNK_SIZE) {
+        if (activeRunIdRef.current !== runId) break;
+        const chunk = missingList.slice(i, i + CHUNK_SIZE);
+
+        const res = await fetch('/api/translate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            targetLang,
+            strings: chunk,
+          }),
+        });
+
+        const data = (await res.json()) as {
+          translations?: string[];
+          error?: string;
+        };
+
+        if (!res.ok || !Array.isArray(data.translations)) {
+          throw new Error(data.error || 'Unable to translate page.');
+        }
+
+        if (activeRunIdRef.current !== runId) break;
+
+        chunk.forEach((origStr, idx) => {
+          const tr = data.translations?.[idx];
+          if (typeof tr === 'string' && tr.trim().length > 0) {
+            langCache[origStr] = tr;
+          }
+        });
+        writeStoredCache(cacheRef.current);
+        applyKnownToDom();
+      }
+    } catch (err) {
+      if (activeRunIdRef.current === runId) {
+        setTranslationError(
+          err instanceof Error ? err.message : 'Unable to translate right now.'
+        );
+      }
+    } finally {
       for (const s of missingList) {
-        inFlightKeysRef.current.add(`${langKey}::${s}`);
+        inFlightKeysRef.current.delete(`${langKey}::${s}`);
       }
-
-      setIsTranslating(true);
-      try {
-        const CHUNK_SIZE = 55;
-        for (let i = 0; i < missingList.length; i += CHUNK_SIZE) {
-          if (activeRunIdRef.current !== runId) break;
-          const chunk = missingList.slice(i, i + CHUNK_SIZE);
-
-          const res = await fetch('/api/translate', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              targetLang,
-              strings: chunk,
-            }),
-          });
-
-          const data = (await res.json()) as {
-            translations?: string[];
-            error?: string;
-          };
-
-          if (!res.ok || !Array.isArray(data.translations)) {
-            throw new Error(data.error || 'Unable to translate page.');
-          }
-
-          if (activeRunIdRef.current !== runId) break;
-
-          chunk.forEach((origStr, idx) => {
-            const tr = data.translations?.[idx];
-            if (typeof tr === 'string' && tr.trim().length > 0) {
-              langCache[origStr] = tr;
-            }
-          });
-          writeStoredCache(cacheRef.current);
-          applyKnownToDom();
-        }
-      } catch (err) {
-        if (activeRunIdRef.current === runId) {
-          setTranslationError(
-            err instanceof Error ? err.message : 'Unable to translate right now.'
-          );
-        }
-      } finally {
-        for (const s of missingList) {
-          inFlightKeysRef.current.delete(`${langKey}::${s}`);
-        }
-        if (activeRunIdRef.current === runId) {
-          setIsTranslating(false);
-        }
+      if (activeRunIdRef.current === runId) {
+        setIsTranslating(false);
       }
-    },
-    []
-  );
+    }
+  }, []);
 
   useEffect(() => {
     const runId = ++activeRunIdRef.current;
@@ -404,6 +479,14 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (typeof document !== 'undefined') {
       document.documentElement.lang = lang.split(' ')[0] || 'en';
       document.documentElement.dir = isRtlLanguage(lang) ? 'rtl' : 'ltr';
+
+      if (typeof window !== 'undefined') {
+        const canonicalHref = window.location.origin + window.location.pathname;
+        const canonicalEl = document.querySelector('link[rel="canonical"]');
+        if (canonicalEl) canonicalEl.setAttribute('href', canonicalHref);
+        const ogUrlEl = document.querySelector('meta[property="og:url"]');
+        if (ogUrlEl) ogUrlEl.setAttribute('content', canonicalHref);
+      }
     }
 
     collectAndApply(lang, runId);
@@ -447,7 +530,9 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const value = useMemo<LanguageContextValue>(
     () => ({
       preference,
+      urlLanguage,
       resolvedLanguage,
+      localizedPath,
       detectedCountry,
       detectedLanguage,
       isTranslating,
@@ -457,7 +542,9 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }),
     [
       preference,
+      urlLanguage,
       resolvedLanguage,
+      localizedPath,
       detectedCountry,
       detectedLanguage,
       isTranslating,

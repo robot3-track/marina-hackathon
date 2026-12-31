@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /dev-portal
+Disallow: /president
+
+Sitemap: https://hackathon.marinahackclub.com/sitemap.xml

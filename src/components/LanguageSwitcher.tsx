@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Globe, Loader2, MapPin, Search, X } from 'lucide-react';
+import { Check, Copy, Globe, Loader2, MapPin, Search, X } from 'lucide-react';
 import {
   POPULAR_LANGUAGES,
   getLanguageDisplayName,
   getShortLanguageBadge,
+  resolveCanonicalLangCode,
 } from '../data/languages';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -14,7 +15,9 @@ interface LanguageSwitcherProps {
 export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ compact = false }) => {
   const {
     preference,
+    urlLanguage,
     resolvedLanguage,
+    localizedPath,
     detectedCountry,
     detectedLanguage,
     isTranslating,
@@ -25,6 +28,7 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ compact = fa
 
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [copiedLink, setCopiedLink] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -72,10 +76,24 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ compact = fa
     handleSelect(cleaned);
   };
 
+  const handleCopyShareLink = async () => {
+    if (typeof window === 'undefined') return;
+    const shareUrl = `${window.location.origin}${localizedPath}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
+
   const activeBadge = getShortLanguageBadge(resolvedLanguage);
   const detectedLabel = detectedCountry
     ? `${detectedCountry} · ${getLanguageDisplayName(detectedLanguage)}`
     : getLanguageDisplayName(detectedLanguage);
+  const isAutoMode = preference === 'auto' && !urlLanguage;
+  const activeCanonical = (resolveCanonicalLangCode(resolvedLanguage) || resolvedLanguage).toLowerCase();
 
   return (
     <div ref={containerRef} className="relative">
@@ -131,7 +149,7 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ compact = fa
               type="button"
               onClick={() => handleSelect('auto')}
               className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
-                preference === 'auto'
+                isAutoMode
                   ? 'border-[#4f73f6] bg-[#eef4ff] text-[#141926]'
                   : 'border-[#e6edf6] hover:bg-[#f4f9fd] text-[#141926]'
               }`}
@@ -143,7 +161,7 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ compact = fa
                   <p className="text-[11px] text-[#525d73] truncate">{detectedLabel}</p>
                 </div>
               </div>
-              {preference === 'auto' && <Check className="w-4 h-4 text-[#4f73f6] flex-shrink-0" />}
+              {isAutoMode && <Check className="w-4 h-4 text-[#4f73f6] flex-shrink-0" />}
             </button>
 
             {/* Search or Any Custom Language */}
@@ -177,12 +195,10 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ compact = fa
             )}
 
             {/* Popular Languages Grid */}
-            <div className="max-h-56 overflow-y-auto grid grid-cols-2 gap-1.5 pr-0.5">
+            <div className="max-h-52 overflow-y-auto grid grid-cols-2 gap-1.5 pr-0.5">
               {filteredLanguages.map((item) => {
                 const isActive =
-                  preference !== 'auto' &&
-                  (preference.toLowerCase() === item.code.toLowerCase() ||
-                    preference.toLowerCase() === item.name.toLowerCase());
+                  !isAutoMode && activeCanonical === item.code.toLowerCase();
                 return (
                   <button
                     key={item.code}
@@ -214,6 +230,30 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ compact = fa
                   Translate site to "{query.trim()}"
                 </button>
               )}
+            </div>
+
+            {/* Shareable Language URL Copy */}
+            <div className="pt-2 border-t border-[#e6edf6] flex items-center justify-between gap-2">
+              <span className="text-[11px] font-mono text-[#525d73] truncate">
+                {localizedPath}
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyShareLink}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-[#4f73f6] bg-[#eef4ff] hover:bg-[#dfeaff] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {copiedLink ? (
+                  <>
+                    <Check className="w-3 h-3 text-[#147a5c]" />
+                    <span className="text-[#147a5c]">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3 h-3" />
+                    <span>Copy link</span>
+                  </>
+                )}
+              </button>
             </div>
           </div>
         </div>

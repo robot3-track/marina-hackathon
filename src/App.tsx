@@ -13,6 +13,7 @@ import { NotFoundPage } from './components/NotFoundPage';
 import { Footer } from './components/Footer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LanguageProvider } from './context/LanguageContext';
+import { buildLocalizedPath, resolveLanguageFromPath } from './data/languages';
 import { useLiveHackathon } from './hooks/useLiveHackathon';
 
 const ROUTE_TO_TAB: Record<string, string> = {
@@ -59,7 +60,8 @@ function normalizePath(rawPath: string): string {
 function resolveTabFromLocation(): string {
   if (typeof window === 'undefined') return 'overview';
 
-  const path = normalizePath(window.location.pathname);
+  const { subPath } = resolveLanguageFromPath(window.location.pathname);
+  const path = normalizePath(subPath);
   const hash = window.location.hash.trim().toLowerCase();
 
   if (hash.startsWith('#/')) {
@@ -88,12 +90,13 @@ export default function App() {
     setActiveTab(nextTab);
 
     if (typeof window !== 'undefined') {
+      const { urlLang, subPath } = resolveLanguageFromPath(window.location.pathname);
       const targetPath =
         nextTab === 'not-found'
-          ? ROUTE_TO_TAB[normalizePath(window.location.pathname)]
-            ? '/404'
+          ? ROUTE_TO_TAB[normalizePath(subPath)]
+            ? buildLocalizedPath('/404', urlLang)
             : window.location.pathname
-          : TAB_TO_ROUTE[nextTab];
+          : buildLocalizedPath(TAB_TO_ROUTE[nextTab], urlLang);
 
       if (window.location.pathname !== targetPath || window.location.hash) {
         window.history.pushState({ tab: nextTab }, '', targetPath);
@@ -131,6 +134,14 @@ export default function App() {
         'not-found': `404 | ${hackathon.title}`,
       };
       document.title = titles[activeTab] ?? titles.overview;
+
+      if (typeof window !== 'undefined') {
+        const canonicalHref = window.location.origin + window.location.pathname;
+        const canonicalEl = document.querySelector('link[rel="canonical"]');
+        if (canonicalEl) canonicalEl.setAttribute('href', canonicalHref);
+        const ogUrlEl = document.querySelector('meta[property="og:url"]');
+        if (ogUrlEl) ogUrlEl.setAttribute('content', canonicalHref);
+      }
     }
   }, [activeTab, hackathon.title]);
 
