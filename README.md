@@ -1,5 +1,6 @@
 Welcome to Marina HS' official Hackathon repository and management!
 --
+![Competition Official Banner](./Screenshot%202026-12-30%20103524.png)
 Following below are the Hackathon rules and guidelines that must be followed for people to attend:
 ABOUT THE CHALLENGE
 
