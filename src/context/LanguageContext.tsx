@@ -18,7 +18,7 @@ import {
 } from '../data/languages';
 
 const PREF_STORAGE_KEY = 'mwsc_lang_pref';
-const CACHE_STORAGE_KEY = 'mwsc_tr_cache_v3';
+const CACHE_STORAGE_KEY = 'mwsc_tr_cache_v4';
 const PREBUILT_LOCALE_CODES = new Set(
   POPULAR_LANGUAGES.map((l) => l.code).filter((c) => c !== 'en')
 );

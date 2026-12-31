@@ -5,7 +5,7 @@ import { Converter } from 'opencc-js';
 
 const toTraditionalTw = Converter({ from: 'cn', to: 'twp' });
 const PROTECTED_TERM_RE =
-  /(@[\w.-]+|https?:\/\/\S+|[^\s@]+@[^\s@]+\.[^\s@]+|\bHack Club Marina Chapter\b|\bHack Club Marina\b|\bMarina High School\b|\bCognita Solutions\b|\bHBHS Build Club\b|\bHack Club Bank\b|\bHack Club\b|\bDevpost\b|\bYohan Chang\b|\bMarina\b|\bSTEM\b|\bHCB\b|\bInstagram\b)/gi;
+  /(@[\w.-]+|https?:\/\/\S+|[^\s@]+@[^\s@]+\.[^\s@]+|\$\d[\d,]*(?:\.\d+)?\+?|\bHack Club Marina Chapter\b|\bHack Club Marina\b|\bMarina High School\b|\bCognita Solutions\b|\bHBHS Build Club\b|\bHack Club Bank\b|\bHack Club\b|\bDevpost\b|\bYohan Chang\b|\bMarina\b|\bSTEM\b|\bHCB\b|\bInstagram\b)/gi;
 
 const PARTNERS_SEED_FILE = path.resolve(process.cwd(), 'data', 'partners.json');
 const DEVPOST_API_URL = 'https://devpost.com/api/hackathons?search=Marina+Winter+STEM';

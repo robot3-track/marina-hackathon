@@ -73,7 +73,7 @@ export const HackathonPrizesSection: React.FC<HackathonPrizesSectionProps> = ({
                 Prizes
               </p>
               <h2 className="mw-section-title text-[#141926]">
-                {hackathon.prizeAmount}+ in prizes &amp; certificates
+                {`${hackathon.prizeAmount}+ in prizes & certificates`}
               </h2>
             </div>
 

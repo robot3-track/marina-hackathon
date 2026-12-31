@@ -38,7 +38,7 @@ export const Hero: React.FC<HeroProps> = ({ setActiveTab, hackathon }) => {
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm font-mono tabular-nums text-[#525d73]">
               <span className="font-semibold text-[#141926]">{hackathon.submissionPeriod}</span>
               <span aria-hidden="true">·</span>
-              <span>{hackathon.prizeAmount} cash</span>
+              <span>{`${hackathon.prizeAmount} cash`}</span>
               <span aria-hidden="true">·</span>
               <span>{hackathon.registrationsCount} participants</span>
               <span aria-hidden="true">·</span>
