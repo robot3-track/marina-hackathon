@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Award, Check, Copy, Download, ImageDown, Mail, ShieldCheck, XCircle } from 'lucide-react';
-import { PublicCertificate, TIER_LABELS } from '../types';
+import { HackathonPartner, PublicCertificate, TIER_LABELS } from '../types';
 import {
   exportCertificatePdf,
   exportCertificatePng,
@@ -8,12 +8,15 @@ import {
 } from '../utils/certificateRenderer';
 import { HACKATHON_ASSETS, HACKATHON_URLS } from '../data/hackathonData';
 import { claimCertificateByEmail } from '../services/certificateStore';
+import { ScrollReveal } from './ScrollReveal';
 
 interface CertificateClaimPageProps {
+  partners?: HackathonPartner[];
   onGoToVerify?: () => void;
 }
 
 export const CertificateClaimPage: React.FC<CertificateClaimPageProps> = ({
+  partners,
   onGoToVerify,
 }) => {
   const [email, setEmail] = useState('');
@@ -28,8 +31,8 @@ export const CertificateClaimPage: React.FC<CertificateClaimPageProps> = ({
     if (!certificate) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    renderCertificateToCanvas(canvas, certificate).catch(() => {});
-  }, [certificate]);
+    renderCertificateToCanvas(canvas, certificate, partners).catch(() => {});
+  }, [certificate, partners]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,7 +73,7 @@ export const CertificateClaimPage: React.FC<CertificateClaimPageProps> = ({
     if (!certificate) return;
     setExporting('pdf');
     try {
-      await exportCertificatePdf(certificate);
+      await exportCertificatePdf(certificate, partners);
     } finally {
       setExporting(null);
     }
@@ -80,7 +83,7 @@ export const CertificateClaimPage: React.FC<CertificateClaimPageProps> = ({
     if (!certificate) return;
     setExporting('png');
     try {
-      await exportCertificatePng(certificate);
+      await exportCertificatePng(certificate, partners);
     } finally {
       setExporting(null);
     }
@@ -258,13 +261,15 @@ export const CertificateClaimPage: React.FC<CertificateClaimPageProps> = ({
               </div>
             </div>
 
-            <div className="overflow-hidden rounded-xl border border-[#d6e4f2] bg-white shadow-lg">
-              <canvas
-                ref={canvasRef}
-                className="w-full h-auto block"
-                aria-label={`Certificate for ${certificate.name}`}
-              />
-            </div>
+            <ScrollReveal delay={80}>
+              <div className="overflow-hidden border border-[#cbd5e1] bg-white shadow-lg">
+                <canvas
+                  ref={canvasRef}
+                  className="w-full h-auto block"
+                  aria-label={`Certificate for ${certificate.name}`}
+                />
+              </div>
+            </ScrollReveal>
           </div>
         )}
       </div>

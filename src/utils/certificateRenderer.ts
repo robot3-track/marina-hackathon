@@ -1,24 +1,56 @@
 import { jsPDF } from 'jspdf';
-import { CertificateTier, PublicCertificate, TIER_LABELS } from '../types';
+import {
+  CertificateTier,
+  HackathonPartner,
+  PublicCertificate,
+} from '../types';
+import { loadPublicPartners } from '../services/certificateStore';
+import { DEFAULT_PARTNERS } from '../hooks/useLiveHackathon';
 
 export const CERT_WIDTH = 2200;
 export const CERT_HEIGHT = 1700;
 
+const COGNITA_LOGO_PATH = '/assets/aistudio/9e9c4097b_logo__1__e1056cda.png';
+
 const imageCache = new Map<string, Promise<HTMLImageElement | null>>();
 
+function resolvePartnerLogoSrc(partner: HackathonPartner): string {
+  const isCognita =
+    partner.id.toLowerCase().includes('cognita') ||
+    partner.name.toLowerCase().includes('cognita');
+  if (isCognita) return COGNITA_LOGO_PATH;
+
+  const clean = (partner.logoUrl || '').trim();
+  if (clean === '/cognita-solutions-logo.svg') return COGNITA_LOGO_PATH;
+  return clean;
+}
+
 function loadImage(src: string): Promise<HTMLImageElement | null> {
-  const existing = imageCache.get(src);
+  const cleanSrc = src.trim();
+  if (!cleanSrc) return Promise.resolve(null);
+
+  const existing = imageCache.get(cleanSrc);
   if (existing) return existing;
 
   const promise = new Promise<HTMLImageElement | null>((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
-    img.src = src;
+    img.onload = () => {
+      if ((img.naturalWidth || img.width) > 0 && (img.naturalHeight || img.height) > 0) {
+        resolve(img);
+      } else {
+        imageCache.delete(cleanSrc);
+        resolve(null);
+      }
+    };
+    img.onerror = () => {
+      imageCache.delete(cleanSrc);
+      resolve(null);
+    };
+    img.src = cleanSrc;
   });
 
-  imageCache.set(src, promise);
+  imageCache.set(cleanSrc, promise);
   return promise;
 }
 
@@ -31,34 +63,15 @@ function drawImageContain(
   maxH: number,
   alpha = 1
 ) {
-  const scale = Math.min(maxW / img.width, maxH / img.height);
-  const w = img.width * scale;
-  const h = img.height * scale;
+  const iw = img.naturalWidth || img.width || maxW;
+  const ih = img.naturalHeight || img.height || maxH;
+  const scale = Math.min(maxW / iw, maxH / ih);
+  const w = iw * scale;
+  const h = ih * scale;
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.drawImage(img, cx - w / 2, cy - h / 2, w, h);
   ctx.restore();
-}
-
-function drawRoundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.closePath();
 }
 
 function fitTextFontSize(
@@ -78,139 +91,64 @@ function fitTextFontSize(
   return minSize;
 }
 
-/**
- * Draws delicate stippled dot snowflakes inspired directly by the official
- * Marina Hackathon Winter 2027 banners.
- */
-function drawStippledSnowflake(
+function drawTrackedText(
   ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  radius: number,
-  rotationRad: number,
-  color: string,
-  alpha: number
-) {
+  text: string,
+  x: number,
+  y: number,
+  tracking: number,
+  align: 'left' | 'center' | 'right' = 'center'
+): number {
+  const chars = Array.from(text);
+  if (chars.length === 0) return 0;
+
+  let totalWidth = 0;
+  for (let i = 0; i < chars.length; i++) {
+    totalWidth += ctx.measureText(chars[i]).width;
+    if (i < chars.length - 1) totalWidth += tracking;
+  }
+
+  let cursorX = x;
+  if (align === 'center') cursorX = x - totalWidth / 2;
+  else if (align === 'right') cursorX = x - totalWidth;
+
   ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(rotationRad);
-  ctx.fillStyle = color;
-  ctx.globalAlpha = alpha;
-
-  const arms = 6;
-  const dotSpacing = Math.max(8, radius * 0.095);
-
-  for (let a = 0; a < arms; a++) {
-    ctx.save();
-    ctx.rotate((a * Math.PI * 2) / arms);
-
-    // Main crystalline spine dots
-    for (let r = dotSpacing; r <= radius; r += dotSpacing) {
-      const dotR = Math.max(2.2, (1 - r / (radius * 1.45)) * (radius * 0.028));
-      ctx.beginPath();
-      ctx.arc(0, -r, dotR, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Two symmetric side branch clusters
-    const branches = [
-      { pos: radius * 0.42, len: radius * 0.34 },
-      { pos: radius * 0.72, len: radius * 0.24 },
-    ];
-    for (const br of branches) {
-      for (const dir of [-1, 1]) {
-        const angle = dir * 0.92;
-        for (let s = dotSpacing; s <= br.len; s += dotSpacing) {
-          const bx = Math.sin(angle) * s;
-          const by = -br.pos - Math.cos(angle) * s;
-          const dotR = Math.max(1.8, (1 - s / (br.len * 1.5)) * (radius * 0.021));
-          ctx.beginPath();
-          ctx.arc(bx, by, dotR, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-    }
-
-    ctx.restore();
+  ctx.textAlign = 'left';
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    ctx.fillText(ch, cursorX, y);
+    cursorX += ctx.measureText(ch).width + tracking;
   }
-
-  // Center crystal ring
-  ctx.beginPath();
-  ctx.arc(0, 0, radius * 0.045, 0, Math.PI * 2);
-  ctx.fill();
-
   ctx.restore();
-}
 
-function drawWinterSnowflakeFrame(ctx: CanvasRenderingContext2D) {
-  const snowflakes = [
-    // Top edge snowflakes
-    { x: 145, y: 120, r: 195, rot: 0.2, c: '#79c9ed', a: 0.36 },
-    { x: 390, y: 40, r: 155, rot: 0.55, c: '#9fd8f2', a: 0.32 },
-    { x: 645, y: -15, r: 125, rot: 0.1, c: '#8bd0f0', a: 0.26 },
-    { x: 960, y: -28, r: 110, rot: 0.4, c: '#a6dcf4', a: 0.22 },
-    { x: 1245, y: -18, r: 115, rot: 0.28, c: '#9fd8f2', a: 0.22 },
-    { x: 1555, y: -20, r: 130, rot: 0.65, c: '#8bd0f0', a: 0.26 },
-    { x: 1835, y: 38, r: 160, rot: 0.18, c: '#79c9ed', a: 0.32 },
-    { x: 2075, y: 130, r: 205, rot: 0.48, c: '#6ec4eb', a: 0.38 },
-    // Soft side accents
-    { x: -18, y: 430, r: 135, rot: 0.35, c: '#a8dff5', a: 0.2 },
-    { x: 2218, y: 440, r: 135, rot: 0.62, c: '#a8dff5', a: 0.2 },
-    // Bottom edge snowflakes
-    { x: 140, y: 1585, r: 210, rot: 0.42, c: '#6ec4eb', a: 0.38 },
-    { x: 435, y: 1665, r: 165, rot: 0.14, c: '#8bd0f0', a: 0.3 },
-    { x: 745, y: 1710, r: 125, rot: 0.52, c: '#a6dcf4', a: 0.24 },
-    { x: 1475, y: 1705, r: 135, rot: 0.22, c: '#a6dcf4', a: 0.24 },
-    { x: 1785, y: 1665, r: 170, rot: 0.6, c: '#79c9ed', a: 0.32 },
-    { x: 2070, y: 1575, r: 215, rot: 0.3, c: '#6ec4eb', a: 0.38 },
-  ];
-
-  for (const s of snowflakes) {
-    drawStippledSnowflake(ctx, s.x, s.y, s.r, s.rot, s.c, s.a);
-  }
+  return totalWidth;
 }
 
 interface TierTheme {
-  label: string;
-  subline: string;
-  accent: string;
-  borderOuter: string;
-  borderInner: string;
-  sealRing: string;
-  badgeFill: string;
-  badgeText: string;
+  title: string;
+  waveColor: string;
+  titleColor: string;
+  crestStroke: string;
 }
 
 const TIER_THEMES: Record<CertificateTier, TierTheme> = {
   first_place: {
-    label: '1st Overall Place Award',
-    subline: 'Grand Winner  ·  $25 eAmazon Giftcard Recipient',
-    accent: '#c99700',
-    borderOuter: 'rgba(229, 184, 24, 0.72)',
-    borderInner: 'rgba(79, 115, 246, 0.36)',
-    sealRing: '#d9a716',
-    badgeFill: 'rgba(246, 214, 59, 0.18)',
-    badgeText: '#856404',
+    title: 'FIRST OVERALL PLACE AWARD',
+    waveColor: 'rgba(184, 142, 34, 0.42)',
+    titleColor: '#0f172a',
+    crestStroke: '#b88e22',
   },
   top10: {
-    label: 'Top 10 Recognition Award',
-    subline: 'Honored Among the Top Ten Submissions Worldwide',
-    accent: '#3e63dd',
-    borderOuter: 'rgba(79, 115, 246, 0.62)',
-    borderInner: 'rgba(110, 196, 235, 0.55)',
-    sealRing: '#4f73f6',
-    badgeFill: 'rgba(79, 115, 246, 0.1)',
-    badgeText: '#2f4fd0',
+    title: 'TOP 10 RECOGNITION AWARD',
+    waveColor: 'rgba(188, 152, 54, 0.36)',
+    titleColor: '#0f172a',
+    crestStroke: '#2c4eb3',
   },
   participant: {
-    label: 'Official Participant Certificate',
-    subline: 'Verified Valid Submission  ·  January 1 – March 20, 2027',
-    accent: '#4f73f6',
-    borderOuter: 'rgba(110, 196, 235, 0.72)',
-    borderInner: 'rgba(79, 115, 246, 0.28)',
-    sealRing: '#68b9e6',
-    badgeFill: 'rgba(121, 201, 237, 0.16)',
-    badgeText: '#235e86',
+    title: 'CERTIFICATE OF COMPLETION',
+    waveColor: 'rgba(196, 160, 62, 0.36)',
+    titleColor: '#0f172a',
+    crestStroke: '#ec3750',
   },
 };
 
@@ -223,19 +161,276 @@ export function sanitizeCertificateFilename(name: string): string {
   return clean || 'participant';
 }
 
+async function resolveActivePartners(
+  providedPartners?: HackathonPartner[]
+): Promise<HackathonPartner[]> {
+  if (providedPartners && providedPartners.length > 0) {
+    return providedPartners;
+  }
+  try {
+    const livePartners = await loadPublicPartners();
+    if (livePartners.length > 0) return livePartners;
+  } catch {
+    // Fallback cleanly to defaults if offline
+  }
+  return DEFAULT_PARTNERS;
+}
+
+function selectFooterSponsors(allPartners: HackathonPartner[]): HackathonPartner[] {
+  const nonHost = allPartners.filter(
+    (p) =>
+      p.id !== 'partner-hackclub-marina' &&
+      p.name.trim().toLowerCase() !== 'hack club marina'
+  );
+  return nonHost.length > 0 ? nonHost : allPartners;
+}
+
+/**
+ * Draws the symmetrical, flowing golden guilloché ribbon border inspired by
+ * traditional honor society certificates.
+ */
+function drawGuillocheRibbonBorder(ctx: CanvasRenderingContext2D, strokeColor: string) {
+  const lines = 16;
+  ctx.save();
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = 1.25;
+
+  for (const side of [-1, 1] as const) {
+    const mapX = (leftX: number) => (side === -1 ? leftX : CERT_WIDTH - leftX);
+
+    for (let i = 0; i < lines; i++) {
+      const u = i / (lines - 1);
+
+      const p0x = mapX(635 - u * 170);
+      const p0y = 78 + u * 16;
+
+      const c0ax = mapX(275 - u * 110);
+      const c0ay = 82 + u * 18;
+      const c0bx = mapX(108 + u * 118);
+      const c0by = 175 + u * 12;
+
+      const ax = mapX(108 + u * 118);
+      const ay = 345;
+
+      const c1ax = mapX(108 + u * 118);
+      const c1ay = 490;
+      const c1bx = mapX(355 + u * 66);
+      const c1by = 525;
+
+      const bx = mapX(355 + u * 66);
+      const by = 670;
+
+      const c2ax = mapX(355 + u * 66);
+      const c2ay = 815;
+      const c2bx = mapX(104 + u * 114);
+      const c2by = 860;
+
+      const cx = mapX(104 + u * 114);
+      const cy = 1015;
+
+      const c3ax = mapX(104 + u * 114);
+      const c3ay = 1230 - u * 30;
+      const c3bx = mapX(650);
+      const c3by = 1355 - u * 85;
+
+      const dx = CERT_WIDTH / 2;
+      const dy = 1305 - u * 115;
+
+      ctx.beginPath();
+      ctx.moveTo(p0x, p0y);
+      ctx.bezierCurveTo(c0ax, c0ay, c0bx, c0by, ax, ay);
+      ctx.bezierCurveTo(c1ax, c1ay, c1bx, c1by, bx, by);
+      ctx.bezierCurveTo(c2ax, c2ay, c2bx, c2by, cx, cy);
+      ctx.bezierCurveTo(c3ax, c3ay, c3bx, c3by, dx, dy);
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawHackClubCrest(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  hcMarinaLogo: HTMLImageElement | null,
+  accentColor: string
+) {
+  ctx.save();
+  const w = 176;
+  const h = 204;
+  const topY = cy - h / 2;
+
+  ctx.beginPath();
+  ctx.moveTo(cx - w / 2, topY + 14);
+  ctx.quadraticCurveTo(cx, topY - 10, cx + w / 2, topY + 14);
+  ctx.lineTo(cx + w / 2, topY + h * 0.56);
+  ctx.quadraticCurveTo(cx + w / 2, topY + h * 0.86, cx, topY + h);
+  ctx.quadraticCurveTo(cx - w / 2, topY + h * 0.86, cx - w / 2, topY + h * 0.56);
+  ctx.closePath();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.lineWidth = 4.5;
+  ctx.strokeStyle = '#141926';
+  ctx.stroke();
+
+  ctx.beginPath();
+  const iw = w - 18;
+  const ih = h - 18;
+  const iTopY = cy - ih / 2;
+  ctx.moveTo(cx - iw / 2, iTopY + 12);
+  ctx.quadraticCurveTo(cx, iTopY - 8, cx + iw / 2, iTopY + 12);
+  ctx.lineTo(cx + iw / 2, iTopY + ih * 0.55);
+  ctx.quadraticCurveTo(cx + iw / 2, iTopY + ih * 0.84, cx, iTopY + ih);
+  ctx.quadraticCurveTo(cx - iw / 2, iTopY + ih * 0.84, cx - iw / 2, iTopY + ih * 0.55);
+  ctx.closePath();
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = accentColor;
+  ctx.stroke();
+  ctx.restore();
+
+  if (hcMarinaLogo) {
+    drawImageContain(ctx, hcMarinaLogo, cx, cy - 4, 114, 114, 1);
+  }
+}
+
+function drawSponsorStrip(
+  ctx: CanvasRenderingContext2D,
+  hcMarinaLogo: HTMLImageElement | null,
+  sponsors: HackathonPartner[],
+  sponsorLogos: Array<HTMLImageElement | null>,
+  displaySans: string
+) {
+  const stripTopY = 1434;
+  const stripCenterY = 1568;
+
+  // Full-width crisp divider above official partnership band
+  ctx.save();
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(68, stripTopY);
+  ctx.lineTo(CERT_WIDTH - 68, stripTopY);
+  ctx.stroke();
+  ctx.restore();
+
+  // Left host attribution anchor ("Hack Club Marina" + "IN PARTNERSHIP WITH" + vertical rule)
+  const anchorCenterX = 258;
+  if (hcMarinaLogo) {
+    drawImageContain(ctx, hcMarinaLogo, anchorCenterX, stripTopY + 94, 114, 78, 1);
+  } else {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ec3750';
+    ctx.font = `800 22px ${displaySans}`;
+    ctx.fillText('HACK CLUB MARINA', anchorCenterX, stripTopY + 94);
+  }
+
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#0f172a';
+  ctx.font = `800 15px ${displaySans}`;
+  drawTrackedText(ctx, 'IN PARTNERSHIP WITH', anchorCenterX, stripTopY + 172, 2.2, 'center');
+
+  // Clean vertical separator bar matching reference layout
+  const dividerX = 448;
+  ctx.save();
+  ctx.strokeStyle = '#1e293b';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(dividerX, stripTopY + 42);
+  ctx.lineTo(dividerX, CERT_HEIGHT - 44);
+  ctx.stroke();
+  ctx.restore();
+
+  if (sponsors.length === 0) return;
+
+  const zoneLeft = dividerX + 42;
+  const zoneRight = CERT_WIDTH - 76;
+  const zoneWidth = zoneRight - zoneLeft;
+
+  const useTwoRows = sponsors.length > 6;
+  const rowCount = useTwoRows ? 2 : 1;
+  const perRow = Math.ceil(sponsors.length / rowCount);
+
+  for (let rowIdx = 0; rowIdx < rowCount; rowIdx++) {
+    const start = rowIdx * perRow;
+    const end = Math.min(sponsors.length, start + perRow);
+    const rowItems = sponsors.slice(start, end);
+    if (rowItems.length === 0) continue;
+
+    const slotW = Math.min(340, zoneWidth / rowItems.length);
+    const totalRowW = slotW * rowItems.length;
+    const rowStartX = zoneLeft + (zoneWidth - totalRowW) / 2;
+    const rowCenterY = useTwoRows
+      ? rowIdx === 0
+        ? stripTopY + 74
+        : stripTopY + 194
+      : stripCenterY;
+    const logoMaxH = useTwoRows ? 50 : 76;
+    const logoMaxW = Math.min(useTwoRows ? 96 : 128, slotW * 0.56);
+
+    rowItems.forEach((partner, idx) => {
+      const globalIdx = start + idx;
+      const img = sponsorLogos[globalIdx];
+      const cx = rowStartX + slotW * (idx + 0.5);
+      const logoCy = useTwoRows ? rowCenterY - 12 : rowCenterY - 18;
+      const nameY = useTwoRows ? rowCenterY + 34 : rowCenterY + 44;
+
+      if (img) {
+        drawImageContain(ctx, img, cx, logoCy, logoMaxW, logoMaxH, 0.98);
+      } else {
+        const boxW = Math.min(slotW - 28, useTwoRows ? 82 : 98);
+        const boxH = useTwoRows ? 42 : 56;
+        ctx.save();
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(cx - boxW / 2, logoCy - boxH / 2, boxW, boxH);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#0f172a';
+        const initials = partner.name
+          .trim()
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((w) => w[0]?.toUpperCase() || '')
+          .join('');
+        ctx.font = `800 ${useTwoRows ? 18 : 22}px ${displaySans}`;
+        ctx.fillText(initials || 'SP', cx, logoCy + 1);
+        ctx.restore();
+      }
+
+      const labelText = partner.name.trim();
+      const labelSize = fitTextFontSize(
+        ctx,
+        labelText,
+        slotW - 24,
+        useTwoRows ? 16 : 19,
+        12,
+        (sz) => `700 ${sz}px ${displaySans}`
+      );
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#0f172a';
+      ctx.font = `700 ${labelSize}px ${displaySans}`;
+      ctx.fillText(labelText, cx, nameY);
+    });
+  }
+}
+
 export async function renderCertificateToCanvas(
   canvas: HTMLCanvasElement,
-  certificate: PublicCertificate
+  certificate: PublicCertificate,
+  partners?: HackathonPartner[]
 ): Promise<void> {
   if (typeof document !== 'undefined' && document.fonts) {
     try {
       await Promise.all([
-        document.fonts.load('700 64px "Google Sans Flex"'),
-        document.fonts.load('800 84px "Google Sans Flex"'),
-        document.fonts.load('600 40px "Cormorant Garamond"'),
-        document.fonts.load('700 96px "Cormorant Garamond"'),
-        document.fonts.load('400 86px "Great Vibes"'),
-        document.fonts.load('600 28px "JetBrains Mono"'),
+        document.fonts.load('700 66px "Cormorant Garamond"'),
+        document.fonts.load('500 38px "Cormorant Garamond"'),
+        document.fonts.load('700 112px "Cormorant Garamond"'),
+        document.fonts.load('400 72px "Great Vibes"'),
+        document.fonts.load('700 24px "Google Sans Flex"'),
       ]);
       await document.fonts.ready;
     } catch {
@@ -248,9 +443,13 @@ export async function renderCertificateToCanvas(
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  const [hcMarinaLogo, marinaLogo] = await Promise.all([
+  const activePartners = await resolveActivePartners(partners);
+  const footerSponsors = selectFooterSponsors(activePartners);
+
+  const [hcMarinaLogo, marinaLogo, ...sponsorLogos] = await Promise.all([
     loadImage('/hackclub-marina-logo.png'),
     loadImage('/marina-hs-logo-transparent.png'),
+    ...footerSponsors.map((p) => loadImage(resolvePartnerLogoSrc(p))),
   ]);
 
   const theme = TIER_THEMES[certificate.tier] ?? TIER_THEMES.participant;
@@ -258,264 +457,195 @@ export async function renderCertificateToCanvas(
   const displaySans = '"Google Sans Flex", "Plus Jakarta Sans", system-ui, sans-serif';
   const formalSerif = '"Cormorant Garamond", Georgia, "Times New Roman", serif';
   const signatureFont = '"Great Vibes", "Snell Roundhand", "Brush Script MT", cursive';
-  const monoFont = '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
 
-  const inkDark = '#171a24';
-  const inkMuted = '#444b5e';
+  const inkDark = '#0f172a';
+  const inkBody = '#1e293b';
+  const inkMuted = '#475569';
   const centerX = CERT_WIDTH / 2;
 
-  // 1. Crisp pure white winter banner canvas with subtle icy wash
+  // 1. Clean Archival White Paper Surface
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, CERT_WIDTH, CERT_HEIGHT);
 
-  const frostWash = ctx.createRadialGradient(centerX, CERT_HEIGHT / 2, 260, centerX, CERT_HEIGHT / 2, 1450);
-  frostWash.addColorStop(0, 'rgba(255, 255, 255, 1)');
-  frostWash.addColorStop(0.7, 'rgba(244, 250, 255, 0.55)');
-  frostWash.addColorStop(1, 'rgba(224, 242, 254, 0.6)');
-  ctx.fillStyle = frostWash;
-  ctx.fillRect(0, 0, CERT_WIDTH, CERT_HEIGHT);
+  // 2. Flowing Golden Guilloché Border (matching the honor society example)
+  drawGuillocheRibbonBorder(ctx, theme.waveColor);
 
-  // 2. Stippled snowflake framing matching the official banners
-  drawWinterSnowflakeFrame(ctx);
-
-  // 3. Clean double architectural frame (respecting inner quiet zone)
-  ctx.save();
-  ctx.strokeStyle = theme.borderOuter;
-  ctx.lineWidth = 4;
-  drawRoundedRect(ctx, 74, 74, CERT_WIDTH - 148, CERT_HEIGHT - 148, 28);
-  ctx.stroke();
-
-  ctx.strokeStyle = theme.borderInner;
-  ctx.lineWidth = 2;
-  drawRoundedRect(ctx, 96, 96, CERT_WIDTH - 192, CERT_HEIGHT - 192, 18);
-  ctx.stroke();
-  ctx.restore();
-
-  // 4. Top Hack Club Marina Header Lockup (matching banner proportions)
-  const lockupY = 202;
-  ctx.font = `800 40px ${displaySans}`;
-  const hcLabel = 'HACK CLUB';
-  const hcLabelW = ctx.measureText(hcLabel).width;
-  const iconSize = 86;
-  const gap = 24;
-  const totalLockupW = iconSize + gap + hcLabelW;
-  const lockupStartX = centerX - totalLockupW / 2;
-
-  if (hcMarinaLogo) {
-    drawImageContain(ctx, hcMarinaLogo, lockupStartX + iconSize / 2, lockupY, iconSize, iconSize, 1);
-  }
-  ctx.textAlign = 'left';
+  // 3. Minimal Formal Title & Lead-in
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#ec3750';
-  ctx.font = `800 40px ${displaySans}`;
-  ctx.fillText(hcLabel, lockupStartX + iconSize + gap, lockupY + 2);
-
-  // 5. Banner Headline: MARINA HACKATHON + WINTER 2027
   ctx.textAlign = 'center';
-  ctx.save();
-  ctx.shadowColor = 'rgba(79, 115, 246, 0.22)';
-  ctx.shadowBlur = 14;
-  ctx.shadowOffsetY = 4;
-  ctx.fillStyle = '#4f73f6';
-  ctx.font = `800 94px ${displaySans}`;
-  ctx.fillText('MARINA HACKATHON', centerX, 326);
-  ctx.restore();
+  ctx.fillStyle = theme.titleColor;
 
-  ctx.fillStyle = '#e5be1a';
-  ctx.font = `800 40px ${displaySans}`;
-  ctx.fillText('WINTER 2027', centerX, 412);
+  const titleSize = fitTextFontSize(
+    ctx,
+    theme.title,
+    1120,
+    64,
+    40,
+    (sz) => `700 ${sz}px ${formalSerif}`
+  );
+  ctx.font = `700 ${titleSize}px ${formalSerif}`;
+  drawTrackedText(ctx, theme.title, centerX, 204, 2.4, 'center');
 
-  // 6. Award Tier Headline Strip (clean border + soft tint)
-  const tierText = (TIER_LABELS[certificate.tier] || theme.label).toUpperCase();
-  ctx.font = `700 28px ${displaySans}`;
-  const pillW = Math.min(1040, Math.max(560, ctx.measureText(tierText).width + 110));
-  const pillH = 62;
-  const pillY = 468;
+  ctx.fillStyle = inkBody;
+  ctx.font = `500 38px ${formalSerif}`;
+  ctx.fillText('Awarded to', centerX, 290);
 
-  ctx.save();
-  drawRoundedRect(ctx, centerX - pillW / 2, pillY, pillW, pillH, 12);
-  ctx.fillStyle = theme.badgeFill;
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = theme.borderOuter;
-  ctx.stroke();
-  ctx.restore();
-
-  ctx.fillStyle = theme.badgeText;
-  ctx.font = `800 27px ${displaySans}`;
-  ctx.fillText(tierText, centerX, pillY + pillH / 2 + 1);
-
-  // 7. Presented To & Recipient Name
-  ctx.fillStyle = inkMuted;
-  ctx.font = `italic 500 42px ${formalSerif}`;
-  ctx.fillText('Proudly presented to', centerX, 594);
-
+  // 4. Recipient Full Name (generous whitespace above & below)
   const displayName = certificate.name.trim() || 'Participant Name';
   const nameSize = fitTextFontSize(
     ctx,
     displayName,
-    1580,
-    118,
+    1440,
+    114,
     56,
     (sz) => `700 ${sz}px ${formalSerif}`
   );
   ctx.fillStyle = inkDark;
   ctx.font = `700 ${nameSize}px ${formalSerif}`;
-  ctx.fillText(displayName, centerX, 718);
+  ctx.fillText(displayName, centerX, 424);
 
-  // Accent hairline under recipient name
-  const lineW = Math.min(1200, Math.max(520, ctx.measureText(displayName).width + 100));
-  ctx.strokeStyle = theme.accent;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(centerX - lineW / 2, 790);
-  ctx.lineTo(centerX + lineW / 2, 790);
-  ctx.stroke();
+  // 5. Concise Recognition Statement & Event Name
+  ctx.fillStyle = inkBody;
+  ctx.font = `500 36px ${formalSerif}`;
+  ctx.fillText('in recognition of STEM project completion in the', centerX, 554);
 
-  // 8. Recognition Prose + Optional Project / Team Metadata
-  ctx.fillStyle = inkMuted;
-  ctx.font = `500 34px ${displaySans}`;
-  ctx.fillText(
-    'in recognition of their contribution to the Marina Winter STEM Challenge 2027,',
-    centerX,
-    866
-  );
-
-  ctx.fillStyle = inkMuted;
-  ctx.font = `500 32px ${displaySans}`;
-  ctx.fillText(theme.subline, centerX, 922);
-
-  const details: string[] = [];
-  if (certificate.projectTitle?.trim()) {
-    details.push(`Project: ${certificate.projectTitle.trim()}`);
-  }
-  if (certificate.teamName?.trim()) {
-    details.push(`Team: ${certificate.teamName.trim()}`);
-  }
-  if (details.length > 0) {
-    const detailLine = details.join('   ·   ');
-    const detailSize = fitTextFontSize(
-      ctx,
-      detailLine,
-      1600,
-      30,
-      21,
-      (sz) => `600 ${sz}px ${displaySans}`
-    );
-    ctx.fillStyle = '#252b3b';
-    ctx.font = `600 ${detailSize}px ${displaySans}`;
-    ctx.fillText(detailLine, centerX, 996);
-  }
-
-  // 9. Bottom Signature, Center Seal & Issued Details Row
-  const leftX = 515;
-  const rightX = CERT_WIDTH - 515;
-  const sigRuleY = 1265;
-
-  // Left: Organizer / Judge Signature
-  const sigName = 'Yohan Chang';
-  ctx.save();
-  ctx.translate(leftX, sigRuleY - 40);
-  ctx.rotate(-0.04);
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#182442';
-  ctx.font = `400 88px ${signatureFont}`;
-  ctx.fillText(sigName, 0, 0);
-  ctx.restore();
-
-  ctx.strokeStyle = 'rgba(23, 26, 36, 0.55)';
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  ctx.moveTo(leftX - 245, sigRuleY);
-  ctx.lineTo(leftX + 245, sigRuleY);
-  ctx.stroke();
-
-  ctx.textAlign = 'center';
   ctx.fillStyle = inkDark;
-  ctx.font = `700 28px ${displaySans}`;
-  ctx.fillText('Yohan Chang', leftX, sigRuleY + 40);
+  ctx.font = `700 58px ${formalSerif}`;
+  ctx.fillText('Marina Winter STEM Challenge 2027', centerX, 636);
 
-  ctx.fillStyle = inkMuted;
-  ctx.font = `500 22px ${displaySans}`;
-  ctx.fillText('Hack Club Marina President · Lead Judge', leftX, sigRuleY + 76);
+  const projectLine = certificate.projectTitle?.trim()
+    ? `${certificate.projectTitle.trim()}  ·  Hack Club Marina High School`
+    : 'Hack Club Marina High School';
 
-  // Center: Winter Emblem Seal
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(centerX, 1245, 98, 0, Math.PI * 2);
-  ctx.fillStyle = '#ffffff';
-  ctx.fill();
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = theme.sealRing;
-  ctx.stroke();
+  ctx.fillStyle = inkBody;
+  ctx.font = `500 34px ${formalSerif}`;
+  ctx.fillText('at', centerX, 708);
 
-  ctx.beginPath();
-  ctx.arc(centerX, 1245, 84, 0, Math.PI * 2);
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = 'rgba(79, 115, 246, 0.35)';
-  ctx.stroke();
-  ctx.restore();
+  const projSize = fitTextFontSize(
+    ctx,
+    projectLine,
+    1260,
+    36,
+    24,
+    (sz) => `600 ${sz}px ${formalSerif}`
+  );
+  ctx.fillStyle = inkDark;
+  ctx.font = `600 ${projSize}px ${formalSerif}`;
+  ctx.fillText(projectLine, centerX, 766);
 
-  if (hcMarinaLogo) {
-    drawImageContain(ctx, hcMarinaLogo, centerX, 1245, 112, 112, 1);
-  }
-
-  // Right: Issued Date & Host Chapter
   const issuedDateText = certificate.issuedDate?.trim() || 'March 28, 2027';
-  ctx.textAlign = 'center';
-  ctx.fillStyle = inkDark;
-  ctx.font = `700 32px ${displaySans}`;
-  ctx.fillText(issuedDateText, rightX, sigRuleY - 40);
+  ctx.fillStyle = inkBody;
+  ctx.font = `500 34px ${formalSerif}`;
+  ctx.fillText(`on ${issuedDateText}`, centerX, 838);
 
-  ctx.strokeStyle = 'rgba(23, 26, 36, 0.55)';
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  ctx.moveTo(rightX - 245, sigRuleY);
-  ctx.lineTo(rightX + 245, sigRuleY);
-  ctx.stroke();
+  // 6. Symmetrically Aligned Signature & Institution Columns + Center Crest
+  const leftSigStart = 290;
+  const leftSigEnd = 740;
+  const leftSigCenter = (leftSigStart + leftSigEnd) / 2;
 
-  const chapterRowY = sigRuleY + 42;
-  if (marinaLogo) {
-    drawImageContain(ctx, marinaLogo, rightX - 155, chapterRowY, 44, 44, 0.95);
-    ctx.fillStyle = inkDark;
-    ctx.font = `700 26px ${displaySans}`;
-    ctx.textAlign = 'left';
-    ctx.fillText('Marina High School', rightX - 122, chapterRowY + 1);
-  } else {
-    ctx.fillStyle = inkDark;
-    ctx.font = `700 26px ${displaySans}`;
-    ctx.fillText('Marina High School', rightX, chapterRowY + 1);
-  }
+  const rightSigStart = CERT_WIDTH - 740;
+  const rightSigEnd = CERT_WIDTH - 290;
+  const rightSigCenter = (rightSigStart + rightSigEnd) / 2;
 
-  ctx.textAlign = 'center';
-  ctx.fillStyle = inkMuted;
-  ctx.font = `500 22px ${displaySans}`;
-  ctx.fillText('Huntington Beach, CA · Online Challenge', rightX, sigRuleY + 76);
+  const topRuleY = 1006;
+  const bottomRuleY = 1152;
 
-  // 10. Official Verification ID Footer Strip
-  const barY = 1458;
   ctx.save();
-  ctx.fillStyle = 'rgba(79, 115, 246, 0.06)';
-  drawRoundedRect(ctx, 210, barY, CERT_WIDTH - 420, 74, 12);
-  ctx.fill();
+  ctx.strokeStyle = '#334155';
   ctx.lineWidth = 1.5;
-  ctx.strokeStyle = 'rgba(79, 115, 246, 0.25)';
+  ctx.beginPath();
+  // Left column top & bottom rules
+  ctx.moveTo(leftSigStart, topRuleY);
+  ctx.lineTo(leftSigEnd, topRuleY);
+  ctx.moveTo(leftSigStart, bottomRuleY);
+  ctx.lineTo(leftSigEnd, bottomRuleY);
+  // Right column top & bottom rules
+  ctx.moveTo(rightSigStart, topRuleY);
+  ctx.lineTo(rightSigEnd, topRuleY);
+  ctx.moveTo(rightSigStart, bottomRuleY);
+  ctx.lineTo(rightSigEnd, bottomRuleY);
   ctx.stroke();
   ctx.restore();
 
+  // Left column — cleanly centered so script descenders stay comfortably above bottomRuleY
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#2c3d7a';
-  ctx.font = `600 24px ${monoFont}`;
+  ctx.fillStyle = inkMuted;
+  ctx.font = `italic 500 21px ${formalSerif}`;
+  ctx.fillText('Chapter President', leftSigCenter, topRuleY + 26);
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#0f172a';
+  ctx.font = `400 66px ${signatureFont}`;
+  ctx.fillText('Yohan Chang', leftSigCenter, bottomRuleY - 26);
+  ctx.restore();
+
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = inkDark;
+  ctx.font = `600 24px ${formalSerif}`;
+  ctx.fillText('Yohan Chang', leftSigCenter, bottomRuleY + 28);
+  ctx.fillStyle = inkMuted;
+  ctx.font = `italic 500 21px ${formalSerif}`;
+  ctx.fillText('Hack Club Marina · Lead Judge', leftSigCenter, bottomRuleY + 58);
+
+  // Center Hack Club Marina Shield Crest (single crisp centered mark)
+  drawHackClubCrest(ctx, centerX, 1114, hcMarinaLogo, theme.crestStroke);
+
+  // Right column — cleanly centered & vertically matched to signature baseline
+  ctx.textAlign = 'center';
+  ctx.fillStyle = inkMuted;
+  ctx.font = `italic 500 21px ${formalSerif}`;
+  ctx.fillText('Host Institution', rightSigCenter, topRuleY + 26);
+
+  const schoolLabel = 'Marina High School';
+  ctx.font = `600 30px ${formalSerif}`;
+  if (marinaLogo) {
+    const labelW = ctx.measureText(schoolLabel).width;
+    const iconSize = 36;
+    const gap = 12;
+    const lockupW = iconSize + gap + labelW;
+    const lockupLeft = rightSigCenter - lockupW / 2;
+    const schoolY = bottomRuleY - 44;
+    drawImageContain(ctx, marinaLogo, lockupLeft + iconSize / 2, schoolY, iconSize, iconSize, 0.95);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = inkDark;
+    ctx.fillText(schoolLabel, lockupLeft + iconSize + gap, schoolY + 2);
+  } else {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = inkDark;
+    ctx.fillText(schoolLabel, rightSigCenter, bottomRuleY - 42);
+  }
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = inkDark;
+  ctx.font = `600 24px ${formalSerif}`;
+  ctx.fillText('Huntington Beach, CA', rightSigCenter, bottomRuleY + 28);
+  ctx.fillStyle = inkMuted;
+  ctx.font = `italic 500 21px ${formalSerif}`;
+  ctx.fillText('Verified STEM Credential', rightSigCenter, bottomRuleY + 58);
+
+  // Discreet Verification ID placed cleanly below the golden ribbon curve so it never overlaps strokes
+  ctx.textAlign = 'center';
+  ctx.fillStyle = inkMuted;
+  ctx.font = `italic 500 19px ${formalSerif}`;
   ctx.fillText(
-    `CERTIFICATE ID: ${certificate.id}   ·   VERIFY AT: hackathon.marinahackclub.com`,
+    `Certificate ID: ${certificate.id}  ·  Verify at hackathon.marinahackclub.com`,
     centerX,
-    barY + 38
+    1382
   );
+
+  // 7. Live-Updating Sponsors & Partners Footer Band
+  drawSponsorStrip(ctx, hcMarinaLogo, footerSponsors, sponsorLogos, displaySans);
 }
 
-export async function exportCertificatePdf(certificate: PublicCertificate): Promise<void> {
+export async function exportCertificatePdf(
+  certificate: PublicCertificate,
+  partners?: HackathonPartner[]
+): Promise<void> {
   const offscreen = document.createElement('canvas');
-  await renderCertificateToCanvas(offscreen, certificate);
+  await renderCertificateToCanvas(offscreen, certificate, partners);
   const dataUrl = offscreen.toDataURL('image/png');
 
   const pdf = new jsPDF({
@@ -530,9 +660,12 @@ export async function exportCertificatePdf(certificate: PublicCertificate): Prom
   pdf.save(file);
 }
 
-export async function exportCertificatePng(certificate: PublicCertificate): Promise<void> {
+export async function exportCertificatePng(
+  certificate: PublicCertificate,
+  partners?: HackathonPartner[]
+): Promise<void> {
   const offscreen = document.createElement('canvas');
-  await renderCertificateToCanvas(offscreen, certificate);
+  await renderCertificateToCanvas(offscreen, certificate, partners);
   const dataUrl = offscreen.toDataURL('image/png');
 
   const link = document.createElement('a');

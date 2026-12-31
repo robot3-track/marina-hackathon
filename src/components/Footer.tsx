@@ -1,5 +1,6 @@
 import React from 'react';
 import { HACKATHON_URLS } from '../data/hackathonData';
+import { ScrollReveal } from './ScrollReveal';
 
 interface FooterProps {
   setActiveTab?: (tab: string) => void;
@@ -16,7 +17,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab }) => {
 
   return (
     <footer className="relative z-10 bg-[#f4f9fd] text-[#141926] border-t border-[#dfe8f3] py-10 sm:py-12">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+      <ScrollReveal className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-8 items-start">
           {/* Brand (original footer structure & sponsorship text) */}
           <div className="space-y-3">
@@ -131,7 +132,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab }) => {
             </div>
           )}
         </div>
-      </div>
+      </ScrollReveal>
     </footer>
   );
 };

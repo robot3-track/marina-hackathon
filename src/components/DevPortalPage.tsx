@@ -228,8 +228,8 @@ export const DevPortalPage: React.FC = () => {
     if (!isAdmin || section !== 'certificates') return;
     const canvas = previewCanvasRef.current;
     if (!canvas) return;
-    renderCertificateToCanvas(canvas, activePreviewRecord).catch(() => {});
-  }, [isAdmin, section, activePreviewRecord]);
+    renderCertificateToCanvas(canvas, activePreviewRecord, partners).catch(() => {});
+  }, [isAdmin, section, activePreviewRecord, partners]);
 
   const filteredRecords = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -436,6 +436,7 @@ export const DevPortalPage: React.FC = () => {
         logoUrl: partnerLogoUrl,
       });
       setPartners((prev) => [...prev, created]);
+      window.dispatchEvent(new CustomEvent('mwsc-partners-updated'));
       setPartnerName('');
       setPartnerRole('Partner');
       setPartnerUrl('');
@@ -452,6 +453,7 @@ export const DevPortalPage: React.FC = () => {
       await seedPartnersBatch(DEFAULT_PARTNERS);
       const list = await loadPublicPartners();
       setPartners(list);
+      window.dispatchEvent(new CustomEvent('mwsc-partners-updated'));
       showToast('ok', 'Loaded default partners into Firebase.');
     } catch {
       showToast('err', 'Could not seed default partners.');
@@ -463,6 +465,7 @@ export const DevPortalPage: React.FC = () => {
     try {
       await removePartner(id);
       setPartners((prev) => prev.filter((p) => p.id !== id));
+      window.dispatchEvent(new CustomEvent('mwsc-partners-updated'));
       showToast('ok', `Removed partner ${name}.`);
     } catch {
       showToast('err', 'Failed to remove partner.');
@@ -1089,7 +1092,7 @@ export const DevPortalPage: React.FC = () => {
                   </span>
                   <span className="font-mono">{TIER_SHORT_LABELS[activePreviewRecord.tier]}</span>
                 </div>
-                <div className="overflow-hidden rounded-xl border border-[#dfe8f3] bg-white shadow-md">
+                <div className="overflow-hidden border border-[#cbd5e1] bg-white shadow-md">
                   <canvas
                     ref={previewCanvasRef}
                     className="w-full h-auto block"

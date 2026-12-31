@@ -16,7 +16,7 @@ export const DEFAULT_PARTNERS: HackathonPartner[] = [
     name: 'Cognita Solutions',
     role: 'Partner',
     url: HACKATHON_URLS.devpost,
-    logoUrl: '/cognita-solutions-logo.svg',
+    logoUrl: '/assets/aistudio/9e9c4097b_logo__1__e1056cda.png',
   },
   {
     id: 'partner-hbhs-build-club',
@@ -103,11 +103,17 @@ export function useLiveHackathon() {
       }
     };
 
+    const handlePartnersUpdated = () => {
+      loadPartnersFromFirebase();
+    };
+
     loadPartnersFromFirebase();
     load();
+    window.addEventListener('mwsc-partners-updated', handlePartnersUpdated);
     const timer = window.setInterval(load, 60 * 1000);
     return () => {
       active = false;
+      window.removeEventListener('mwsc-partners-updated', handlePartnersUpdated);
       window.clearInterval(timer);
     };
   }, []);

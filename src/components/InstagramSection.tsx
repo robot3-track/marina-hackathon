@@ -1,6 +1,7 @@
 import React from 'react';
 import Icon from '@hackclub/icons';
 import { HACKATHON_URLS } from '../data/hackathonData';
+import { ScrollReveal } from './ScrollReveal';
 
 export const InstagramSection: React.FC = () => {
   return (
@@ -8,7 +9,7 @@ export const InstagramSection: React.FC = () => {
       id="instagram"
       className="relative py-12 sm:py-16 border-t border-[#e6edf6]"
     >
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
+      <ScrollReveal className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="space-y-1.5 max-w-xl">
           <h2 className="mw-section-title text-[#141926]">
             Follow <span data-no-translate className="text-[#ec3750]">@hackclub.marina</span>
@@ -28,7 +29,7 @@ export const InstagramSection: React.FC = () => {
           <span>Open Instagram</span>
           <Icon glyph="external" size={14} />
         </a>
-      </div>
+      </ScrollReveal>
     </section>
   );
 };

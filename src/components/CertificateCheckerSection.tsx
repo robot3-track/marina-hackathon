@@ -1,10 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Search, ShieldCheck, XCircle } from 'lucide-react';
-import { PublicCertificate, TIER_LABELS } from '../types';
+import { HackathonPartner, PublicCertificate, TIER_LABELS } from '../types';
 import { renderCertificateToCanvas } from '../utils/certificateRenderer';
 import { verifyCertificateById } from '../services/certificateStore';
+import { ScrollReveal } from './ScrollReveal';
 
-export const CertificateCheckerSection: React.FC = () => {
+interface CertificateCheckerSectionProps {
+  partners?: HackathonPartner[];
+}
+
+export const CertificateCheckerSection: React.FC<CertificateCheckerSectionProps> = ({
+  partners,
+}) => {
   const [certId, setCertId] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<
@@ -19,8 +26,8 @@ export const CertificateCheckerSection: React.FC = () => {
     if (!showPreview || result.state !== 'valid') return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    renderCertificateToCanvas(canvas, result.certificate).catch(() => {});
-  }, [showPreview, result]);
+    renderCertificateToCanvas(canvas, result.certificate, partners).catch(() => {});
+  }, [showPreview, result, partners]);
 
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,6 +80,7 @@ export const CertificateCheckerSection: React.FC = () => {
       className="relative py-12 sm:py-16 border-t border-[#e6edf6]"
     >
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+        <ScrollReveal>
         <div className="rounded-2xl border border-[#cfe0f5] bg-white p-6 sm:p-8 shadow-sm space-y-5">
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#4f73f6]">
@@ -172,7 +180,7 @@ export const CertificateCheckerSection: React.FC = () => {
               </div>
 
               {showPreview && (
-                <div className="overflow-hidden rounded-lg border border-[#d6e4f2] bg-white shadow-md">
+                <div className="overflow-hidden border border-[#cbd5e1] bg-white shadow-md">
                   <canvas
                     ref={canvasRef}
                     className="w-full h-auto block"
@@ -196,6 +204,7 @@ export const CertificateCheckerSection: React.FC = () => {
             </div>
           )}
         </div>
+        </ScrollReveal>
       </div>
     </section>
   );

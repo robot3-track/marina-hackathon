@@ -174,7 +174,7 @@ export default function App() {
         {activeTab === 'overview' && (
           <>
             <Hero setActiveTab={handleTabChange} hackathon={hackathon} />
-            <CertificateCheckerSection />
+            <CertificateCheckerSection partners={hackathon.partners} />
             <HackathonDetailsSection hackathon={hackathon} />
             <HackathonPrizesSection setActiveTab={handleTabChange} hackathon={hackathon} />
             <PartnersSection partners={hackathon.partners} />
@@ -192,10 +192,15 @@ export default function App() {
         )}
 
         {activeTab === 'claim' && (
-          <CertificateClaimPage onGoToVerify={() => handleTabChange('verify')} />
+          <CertificateClaimPage
+            partners={hackathon.partners}
+            onGoToVerify={() => handleTabChange('verify')}
+          />
         )}
 
-        {activeTab === 'verify' && <CertificateCheckerSection />}
+        {activeTab === 'verify' && (
+          <CertificateCheckerSection partners={hackathon.partners} />
+        )}
 
         {activeTab === 'instagram' && <InstagramSection />}
 

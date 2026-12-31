@@ -26,7 +26,7 @@ const DEFAULT_PARTNERS = [
     name: 'Cognita Solutions',
     role: 'Partner',
     url: 'https://marina-stem-winter-2027.devpost.com/',
-    logoUrl: '/cognita-solutions-logo.svg',
+    logoUrl: '/assets/aistudio/9e9c4097b_logo__1__e1056cda.png',
   },
   {
     id: 'partner-hbhs-build-club',

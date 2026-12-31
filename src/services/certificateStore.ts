@@ -555,12 +555,22 @@ export async function loadPublicPartners(): Promise<HackathonPartner[]> {
     );
     return snap.docs.map((docSnap) => {
       const d = docSnap.data();
+      const id = String(d.id ?? docSnap.id);
+      const name = String(d.name ?? '');
+      const rawLogo = String(d.logoUrl ?? '');
+      const isCognita =
+        id.toLowerCase().includes('cognita') ||
+        name.toLowerCase().includes('cognita');
+      const logoUrl =
+        isCognita || rawLogo === '/cognita-solutions-logo.svg'
+          ? '/assets/aistudio/9e9c4097b_logo__1__e1056cda.png'
+          : rawLogo;
       return {
-        id: String(d.id ?? docSnap.id),
-        name: String(d.name ?? ''),
+        id,
+        name,
         role: String(d.role ?? 'Partner'),
         url: String(d.url ?? ''),
-        logoUrl: String(d.logoUrl ?? ''),
+        logoUrl,
       };
     });
   } catch (error) {
