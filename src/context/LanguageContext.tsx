@@ -1,0 +1,479 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  inferClientLocaleFallback,
+  isEnglishLanguage,
+  isRtlLanguage,
+} from '../data/languages';
+
+const PREF_STORAGE_KEY = 'mwsc_lang_pref';
+const CACHE_STORAGE_KEY = 'mwsc_tr_cache_v1';
+const SKIP_TAGS = new Set([
+  'SCRIPT',
+  'STYLE',
+  'NOSCRIPT',
+  'CODE',
+  'PRE',
+  'CANVAS',
+  'SVG',
+  'TEXTAREA',
+]);
+const TRANSLATABLE_ATTRS = ['placeholder', 'aria-label', 'title'] as const;
+
+interface LanguageContextValue {
+  /** 'auto' or explicit language code/name */
+  preference: string;
+  /** Resolved language code or name currently displayed */
+  resolvedLanguage: string;
+  /** Detected country code (e.g. 'US', 'MX', 'JP') if known */
+  detectedCountry: string | null;
+  /** Detected language code for the user's location */
+  detectedLanguage: string;
+  isTranslating: boolean;
+  translationError: string;
+  setLanguage: (lang: string) => void;
+  clearError: () => void;
+}
+
+const LanguageContext = createContext<LanguageContextValue | null>(null);
+
+function shouldSkipText(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 1000) return true;
+  if (/^[\s0-9.,:;!?@#$%^&*()\-_+=[\]{}|\\/<>~`'""''·•—–]+$/.test(trimmed)) return true;
+  if (/^MWSC-\d{4}-[A-Z0-9-]+$/i.test(trimmed)) return true;
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return true;
+  if (/^https?:\/\//i.test(trimmed)) return true;
+  if (/^MARINA(\s+HACKATHON)?$/i.test(trimmed)) return true;
+  return false;
+}
+
+function splitWhitespace(raw: string): { lead: string; core: string; trail: string } {
+  const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(raw);
+  if (!match) return { lead: '', core: raw, trail: '' };
+  return { lead: match[1], core: match[2], trail: match[3] };
+}
+
+function hasNoTranslateAncestor(node: Node | null): boolean {
+  let curr: Node | null = node;
+  while (curr && curr !== document.documentElement) {
+    if (curr.nodeType === Node.ELEMENT_NODE) {
+      const el = curr as Element;
+      if (SKIP_TAGS.has(el.tagName) || el.hasAttribute('data-no-translate')) {
+        return true;
+      }
+    }
+    curr = curr.parentNode;
+  }
+  return false;
+}
+
+function readStoredCache(): Record<string, Record<string, string>> {
+  try {
+    const raw = localStorage.getItem(CACHE_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeStoredCache(cache: Record<string, Record<string, string>>) {
+  try {
+    const keys = Object.keys(cache);
+    if (keys.length > 6) {
+      for (const oldKey of keys.slice(0, keys.length - 6)) {
+        delete cache[oldKey];
+      }
+    }
+    const serialized = JSON.stringify(cache);
+    if (serialized.length < 400_000) {
+      localStorage.setItem(CACHE_STORAGE_KEY, serialized);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [preference, setPreference] = useState<string>(() => {
+    try {
+      return localStorage.getItem(PREF_STORAGE_KEY) || 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  const [detectedCountry, setDetectedCountry] = useState<string | null>(null);
+  const [detectedLanguage, setDetectedLanguage] = useState<string>('en');
+  const [isTranslating, setIsTranslating] = useState(false);
+  const [translationError, setTranslationError] = useState('');
+
+  const cacheRef = useRef<Record<string, Record<string, string>>>(readStoredCache());
+  const originalTextMap = useRef(new WeakMap<Text, string>());
+  const appliedTextMap = useRef(new WeakMap<Text, string>());
+  const originalAttrMap = useRef(new WeakMap<Element, Record<string, string>>());
+  const appliedAttrMap = useRef(new WeakMap<Element, Record<string, string>>());
+  const activeRunIdRef = useRef(0);
+  const inFlightKeysRef = useRef(new Set<string>());
+  const observerRef = useRef<MutationObserver | null>(null);
+  const debounceTimerRef = useRef<number | null>(null);
+
+  const resolvedLanguage = useMemo(() => {
+    if (preference && preference !== 'auto') return preference;
+    return detectedLanguage || 'en';
+  }, [preference, detectedLanguage]);
+
+  // Detect user's location-based language on startup
+  useEffect(() => {
+    let cancelled = false;
+
+    const detectLocationLanguage = async () => {
+      const clientFallback = inferClientLocaleFallback();
+
+      try {
+        const res = await fetch('/api/locale', { cache: 'no-store' });
+        if (!res.ok) throw new Error('Locale lookup failed');
+        const data = (await res.json()) as {
+          countryCode?: string | null;
+          language?: string;
+          source?: string;
+        };
+        if (cancelled) return;
+
+        if (data.source === 'geo' && data.language) {
+          setDetectedCountry(data.countryCode ?? null);
+          setDetectedLanguage(data.language);
+          return;
+        }
+
+        if (clientFallback.language && clientFallback.language !== 'en') {
+          setDetectedCountry(data.countryCode ?? clientFallback.countryCode);
+          setDetectedLanguage(clientFallback.language);
+          return;
+        }
+
+        setDetectedCountry(data.countryCode ?? clientFallback.countryCode);
+        setDetectedLanguage(data.language || clientFallback.language || 'en');
+      } catch {
+        if (cancelled) return;
+        setDetectedCountry(clientFallback.countryCode);
+        setDetectedLanguage(clientFallback.language || 'en');
+      }
+    };
+
+    detectLocationLanguage();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const setLanguage = useCallback((nextLang: string) => {
+    const trimmed = nextLang.trim() || 'auto';
+    setTranslationError('');
+    setPreference(trimmed);
+    try {
+      localStorage.setItem(PREF_STORAGE_KEY, trimmed);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const clearError = useCallback(() => setTranslationError(''), []);
+
+  const collectAndApply = useCallback(
+    async (targetLang: string, runId: number) => {
+      if (typeof document === 'undefined' || !document.body) return;
+
+      const englishMode = isEnglishLanguage(targetLang);
+      const langKey = targetLang.trim().toLowerCase();
+      const langCache = (cacheRef.current[langKey] ??= {});
+
+      const textNodes: Text[] = [];
+      const attrElements: Element[] = [];
+      const missingSet = new Set<string>();
+
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          if (node.nodeType === Node.ELEMENT_NODE) {
+            const el = node as Element;
+            if (SKIP_TAGS.has(el.tagName) || el.hasAttribute('data-no-translate')) {
+              return NodeFilter.FILTER_REJECT;
+            }
+            return NodeFilter.FILTER_ACCEPT;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        },
+      });
+
+      let current: Node | null = walker.currentNode;
+      while (current) {
+        if (current.nodeType === Node.TEXT_NODE) {
+          const textNode = current as Text;
+          if (!hasNoTranslateAncestor(textNode)) {
+            const liveVal = textNode.nodeValue ?? '';
+            if (!originalTextMap.current.has(textNode)) {
+              originalTextMap.current.set(textNode, liveVal);
+            } else {
+              const lastApplied = appliedTextMap.current.get(textNode);
+              const savedOrig = originalTextMap.current.get(textNode);
+              if (lastApplied !== undefined && liveVal !== lastApplied && liveVal !== savedOrig) {
+                originalTextMap.current.set(textNode, liveVal);
+                appliedTextMap.current.delete(textNode);
+              }
+            }
+            const orig = originalTextMap.current.get(textNode) ?? '';
+            if (!shouldSkipText(orig)) {
+              textNodes.push(textNode);
+            }
+          }
+        } else if (current.nodeType === Node.ELEMENT_NODE) {
+          const el = current as Element;
+          let hasAnyAttr = false;
+          for (const attr of TRANSLATABLE_ATTRS) {
+            const val = el.getAttribute(attr);
+            if (!val) continue;
+            hasAnyAttr = true;
+            let origAttrs = originalAttrMap.current.get(el);
+            if (!origAttrs) {
+              origAttrs = {};
+              originalAttrMap.current.set(el, origAttrs);
+            }
+            const appliedAttrs = appliedAttrMap.current.get(el);
+            if (origAttrs[attr] === undefined) {
+              origAttrs[attr] = val;
+            } else if (
+              appliedAttrs?.[attr] !== undefined &&
+              val !== appliedAttrs[attr] &&
+              val !== origAttrs[attr]
+            ) {
+              origAttrs[attr] = val;
+              delete appliedAttrs[attr];
+            }
+          }
+          if (hasAnyAttr) {
+            attrElements.push(el);
+          }
+        }
+        current = walker.nextNode();
+      }
+
+      // Apply cached translations or restore English
+      const applyKnownToDom = () => {
+        for (const textNode of textNodes) {
+          const orig = originalTextMap.current.get(textNode);
+          if (orig === undefined) continue;
+
+          if (englishMode) {
+            if (textNode.nodeValue !== orig) {
+              textNode.nodeValue = orig;
+            }
+            appliedTextMap.current.delete(textNode);
+            continue;
+          }
+
+          const { lead, core, trail } = splitWhitespace(orig);
+          const translatedCore = langCache[core];
+          if (translatedCore) {
+            const nextVal = `${lead}${translatedCore}${trail}`;
+            if (textNode.nodeValue !== nextVal) {
+              textNode.nodeValue = nextVal;
+            }
+            appliedTextMap.current.set(textNode, nextVal);
+          } else if (!inFlightKeysRef.current.has(`${langKey}::${core}`)) {
+            missingSet.add(core);
+          }
+        }
+
+        for (const el of attrElements) {
+          const origAttrs = originalAttrMap.current.get(el);
+          if (!origAttrs) continue;
+          let appliedAttrs = appliedAttrMap.current.get(el);
+          if (!appliedAttrs && !englishMode) {
+            appliedAttrs = {};
+            appliedAttrMap.current.set(el, appliedAttrs);
+          }
+
+          for (const attr of TRANSLATABLE_ATTRS) {
+            const origVal = origAttrs[attr];
+            if (origVal === undefined) continue;
+
+            if (englishMode) {
+              if (el.getAttribute(attr) !== origVal) {
+                el.setAttribute(attr, origVal);
+              }
+              if (appliedAttrs) delete appliedAttrs[attr];
+              continue;
+            }
+
+            if (shouldSkipText(origVal)) continue;
+            const { lead, core, trail } = splitWhitespace(origVal);
+            const translatedCore = langCache[core];
+            if (translatedCore) {
+              const nextVal = `${lead}${translatedCore}${trail}`;
+              if (el.getAttribute(attr) !== nextVal) {
+                el.setAttribute(attr, nextVal);
+              }
+              if (appliedAttrs) appliedAttrs[attr] = nextVal;
+            } else if (!inFlightKeysRef.current.has(`${langKey}::${core}`)) {
+              missingSet.add(core);
+            }
+          }
+        }
+
+        if (observerRef.current) {
+          observerRef.current.takeRecords();
+        }
+      };
+
+      applyKnownToDom();
+      if (englishMode || missingSet.size === 0) {
+        return;
+      }
+
+      const missingList = Array.from(missingSet);
+      for (const s of missingList) {
+        inFlightKeysRef.current.add(`${langKey}::${s}`);
+      }
+
+      setIsTranslating(true);
+      try {
+        const CHUNK_SIZE = 55;
+        for (let i = 0; i < missingList.length; i += CHUNK_SIZE) {
+          if (activeRunIdRef.current !== runId) break;
+          const chunk = missingList.slice(i, i + CHUNK_SIZE);
+
+          const res = await fetch('/api/translate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              targetLang,
+              strings: chunk,
+            }),
+          });
+
+          const data = (await res.json()) as {
+            translations?: string[];
+            error?: string;
+          };
+
+          if (!res.ok || !Array.isArray(data.translations)) {
+            throw new Error(data.error || 'Unable to translate page.');
+          }
+
+          if (activeRunIdRef.current !== runId) break;
+
+          chunk.forEach((origStr, idx) => {
+            const tr = data.translations?.[idx];
+            if (typeof tr === 'string' && tr.trim().length > 0) {
+              langCache[origStr] = tr;
+            }
+          });
+          writeStoredCache(cacheRef.current);
+          applyKnownToDom();
+        }
+      } catch (err) {
+        if (activeRunIdRef.current === runId) {
+          setTranslationError(
+            err instanceof Error ? err.message : 'Unable to translate right now.'
+          );
+        }
+      } finally {
+        for (const s of missingList) {
+          inFlightKeysRef.current.delete(`${langKey}::${s}`);
+        }
+        if (activeRunIdRef.current === runId) {
+          setIsTranslating(false);
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    const runId = ++activeRunIdRef.current;
+    const lang = resolvedLanguage;
+
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = lang.split(' ')[0] || 'en';
+      document.documentElement.dir = isRtlLanguage(lang) ? 'rtl' : 'ltr';
+    }
+
+    collectAndApply(lang, runId);
+
+    if (isEnglishLanguage(lang)) {
+      if (observerRef.current) {
+        observerRef.current.disconnect();
+        observerRef.current = null;
+      }
+      return;
+    }
+
+    const observer = new MutationObserver(() => {
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+      }
+      debounceTimerRef.current = window.setTimeout(() => {
+        collectAndApply(lang, runId);
+      }, 140);
+    });
+
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    observerRef.current = observer;
+
+    return () => {
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      observer.disconnect();
+      if (observerRef.current === observer) {
+        observerRef.current = null;
+      }
+    };
+  }, [resolvedLanguage, collectAndApply]);
+
+  const value = useMemo<LanguageContextValue>(
+    () => ({
+      preference,
+      resolvedLanguage,
+      detectedCountry,
+      detectedLanguage,
+      isTranslating,
+      translationError,
+      setLanguage,
+      clearError,
+    }),
+    [
+      preference,
+      resolvedLanguage,
+      detectedCountry,
+      detectedLanguage,
+      isTranslating,
+      translationError,
+      setLanguage,
+      clearError,
+    ]
+  );
+
+  return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;
+};
+
+export function useLanguage(): LanguageContextValue {
+  const ctx = useContext(LanguageContext);
+  if (!ctx) {
+    throw new Error('useLanguage must be used within a LanguageProvider');
+  }
+  return ctx;
+}

@@ -4,7 +4,9 @@ import path from 'path';
 
 const PARTNERS_SEED_FILE = path.resolve(process.cwd(), 'data', 'partners.json');
 const DEVPOST_API_URL = 'https://devpost.com/api/hackathons?search=Marina+Winter+STEM';
+const GOOGLE_TRANSLATE_URL = 'https://translate.googleapis.com/translate_a/single';
 const DEVPOST_CACHE_TTL_MS = 60 * 1000;
+const TRANSLATION_CACHE_MAX = 2500;
 
 const DEFAULT_PARTNERS = [
   {
@@ -44,7 +46,223 @@ const DEFAULT_PARTNERS = [
   },
 ];
 
+const COUNTRY_TO_LANG = {
+  US: 'en', GB: 'en', CA: 'en', AU: 'en', NZ: 'en', IE: 'en', ZA: 'en',
+  NG: 'en', KE: 'en', GH: 'en', JM: 'en', TT: 'en', BS: 'en', BB: 'en',
+  MX: 'es', ES: 'es', AR: 'es', CO: 'es', PE: 'es', CL: 'es', VE: 'es',
+  EC: 'es', GT: 'es', CU: 'es', BO: 'es', DO: 'es', HN: 'es', PY: 'es',
+  SV: 'es', NI: 'es', CR: 'es', PA: 'es', UY: 'es', PR: 'es', GQ: 'es',
+  CN: 'zh-CN',
+  TW: 'zh-TW', HK: 'zh-TW', MO: 'zh-TW',
+  SG: 'en',
+  JP: 'ja',
+  KR: 'ko',
+  VN: 'vi',
+  PH: 'tl',
+  FR: 'fr', MC: 'fr', BE: 'fr', LU: 'fr', SN: 'fr', CI: 'fr', CM: 'fr',
+  DE: 'de', AT: 'de', CH: 'de', LI: 'de',
+  IT: 'it', SM: 'it', VA: 'it',
+  BR: 'pt', PT: 'pt', AO: 'pt', MZ: 'pt', CV: 'pt',
+  RU: 'ru', BY: 'ru', KZ: 'ru', KG: 'ru',
+  UA: 'uk',
+  PL: 'pl',
+  NL: 'nl', SR: 'nl',
+  SE: 'sv', NO: 'no', DK: 'da', FI: 'fi', IS: 'is',
+  IN: 'hi',
+  PK: 'ur',
+  BD: 'bn',
+  NP: 'ne',
+  LK: 'si',
+  ID: 'id',
+  MY: 'ms', BN: 'ms',
+  TH: 'th',
+  KH: 'km', LA: 'lo', MM: 'my',
+  SA: 'ar', AE: 'ar', EG: 'ar', MA: 'ar', DZ: 'ar', TN: 'ar', IQ: 'ar',
+  JO: 'ar', KW: 'ar', LB: 'ar', OM: 'ar', QA: 'ar', YE: 'ar', BH: 'ar',
+  SY: 'ar', LY: 'ar', PS: 'ar', SD: 'ar',
+  IL: 'he',
+  IR: 'fa', AF: 'fa',
+  TR: 'tr', CY: 'tr',
+  GR: 'el',
+  CZ: 'cs', SK: 'sk', HU: 'hu', RO: 'ro', BG: 'bg', RS: 'sr', HR: 'hr',
+  SI: 'sl', LT: 'lt', LV: 'lv', EE: 'et', AL: 'sq', MK: 'mk',
+  ET: 'am', TZ: 'sw', UG: 'sw',
+  MN: 'mn', GE: 'ka', AM: 'hy', AZ: 'az', UZ: 'uz',
+};
+
+// Map language names, aliases, and ISO/BCP-47 codes to Google Translate codes
+const GOOGLE_LANG_NAME_TO_CODE = {
+  afrikaans: 'af',
+  albanian: 'sq',
+  amharic: 'am',
+  arabic: 'ar',
+  armenian: 'hy',
+  assamese: 'as',
+  aymara: 'ay',
+  azerbaijani: 'az',
+  bambara: 'bm',
+  basque: 'eu',
+  belarusian: 'be',
+  bengali: 'bn',
+  bangla: 'bn',
+  bhojpuri: 'bho',
+  bosnian: 'bs',
+  bulgarian: 'bg',
+  burmese: 'my',
+  myanmar: 'my',
+  catalan: 'ca',
+  cebuano: 'ceb',
+  chichewa: 'ny',
+  nyanja: 'ny',
+  chinese: 'zh-CN',
+  mandarin: 'zh-CN',
+  'chinese (simplified)': 'zh-CN',
+  'simplified chinese': 'zh-CN',
+  'chinese simplified': 'zh-CN',
+  'zh-cn': 'zh-CN',
+  'zh-hans': 'zh-CN',
+  'chinese (traditional)': 'zh-TW',
+  'traditional chinese': 'zh-TW',
+  'chinese traditional': 'zh-TW',
+  cantonese: 'zh-TW',
+  taiwanese: 'zh-TW',
+  taiwan: 'zh-TW',
+  'zh-tw': 'zh-TW',
+  'zh-hk': 'zh-TW',
+  'zh-mo': 'zh-TW',
+  'zh-hant': 'zh-TW',
+  corsican: 'co',
+  croatian: 'hr',
+  czech: 'cs',
+  danish: 'da',
+  dhivehi: 'dv',
+  divehi: 'dv',
+  dogri: 'doi',
+  dutch: 'nl',
+  english: 'en',
+  esperanto: 'eo',
+  estonian: 'et',
+  ewe: 'ee',
+  filipino: 'tl',
+  tagalog: 'tl',
+  fil: 'tl',
+  finnish: 'fi',
+  french: 'fr',
+  frisian: 'fy',
+  galician: 'gl',
+  georgian: 'ka',
+  german: 'de',
+  greek: 'el',
+  guarani: 'gn',
+  gujarati: 'gu',
+  'haitian creole': 'ht',
+  haitian: 'ht',
+  hausa: 'ha',
+  hawaiian: 'haw',
+  hebrew: 'iw',
+  he: 'iw',
+  iw: 'iw',
+  hindi: 'hi',
+  hmong: 'hmn',
+  hungarian: 'hu',
+  icelandic: 'is',
+  igbo: 'ig',
+  ilocano: 'ilo',
+  indonesian: 'id',
+  irish: 'ga',
+  italian: 'it',
+  japanese: 'ja',
+  javanese: 'jw',
+  jv: 'jw',
+  kannada: 'kn',
+  kazakh: 'kk',
+  khmer: 'km',
+  cambodian: 'km',
+  kinyarwanda: 'rw',
+  konkani: 'gom',
+  korean: 'ko',
+  krio: 'kri',
+  kurdish: 'ku',
+  'kurdish (kurmanji)': 'ku',
+  'kurdish (sorani)': 'ckb',
+  kyrgyz: 'ky',
+  lao: 'lo',
+  latin: 'la',
+  latvian: 'lv',
+  lingala: 'ln',
+  lithuanian: 'lt',
+  luganda: 'lg',
+  luxembourgish: 'lb',
+  macedonian: 'mk',
+  maithili: 'mai',
+  malagasy: 'mg',
+  malay: 'ms',
+  malayalam: 'ml',
+  maltese: 'mt',
+  maori: 'mi',
+  marathi: 'mr',
+  'meiteilon (manipuri)': 'mni-Mtei',
+  mizo: 'lus',
+  mongolian: 'mn',
+  nepali: 'ne',
+  norwegian: 'no',
+  nb: 'no',
+  odia: 'or',
+  oriya: 'or',
+  oromo: 'om',
+  pashto: 'ps',
+  persian: 'fa',
+  farsi: 'fa',
+  polish: 'pl',
+  portuguese: 'pt',
+  punjabi: 'pa',
+  quechua: 'qu',
+  romanian: 'ro',
+  russian: 'ru',
+  samoan: 'sm',
+  sanskrit: 'sa',
+  'scots gaelic': 'gd',
+  'scottish gaelic': 'gd',
+  sepedi: 'nso',
+  serbian: 'sr',
+  sesotho: 'st',
+  shona: 'sn',
+  sindhi: 'sd',
+  sinhala: 'si',
+  sinhalese: 'si',
+  slovak: 'sk',
+  slovenian: 'sl',
+  somali: 'so',
+  spanish: 'es',
+  sundanese: 'su',
+  swahili: 'sw',
+  swedish: 'sv',
+  tajik: 'tg',
+  tamil: 'ta',
+  tatar: 'tt',
+  telugu: 'te',
+  thai: 'th',
+  tigrinya: 'ti',
+  tsonga: 'ts',
+  turkish: 'tr',
+  turkmen: 'tk',
+  twi: 'ak',
+  ukrainian: 'uk',
+  urdu: 'ur',
+  uyghur: 'ug',
+  uzbek: 'uz',
+  vietnamese: 'vi',
+  welsh: 'cy',
+  xhosa: 'xh',
+  yiddish: 'yi',
+  yoruba: 'yo',
+  zulu: 'zu',
+};
+
+const VALID_GOOGLE_CODES = new Set(Object.values(GOOGLE_LANG_NAME_TO_CODE));
+
 let devpostCache = null;
+const translationCache = new Map();
 
 function stripHtmlTags(input) {
   if (typeof input !== 'string') return '';
@@ -196,6 +414,132 @@ async function fetchLiveDevpost() {
   }
 }
 
+function normalizeCountryHeader(raw) {
+  if (typeof raw !== 'string') return '';
+  const code = raw.trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(code) || code === 'XX' || code === 'T1') return '';
+  return code;
+}
+
+function parseAcceptLanguage(header) {
+  if (typeof header !== 'string' || !header.trim()) return '';
+  const first = header.split(',')[0]?.split(';')[0]?.trim();
+  if (!first || first === '*') return '';
+  const norm = first.toLowerCase().replace(/_/g, '-');
+  if (norm.startsWith('zh-hant') || /^zh-(tw|hk|mo)\b/.test(norm)) {
+    return 'zh-TW';
+  }
+  if (norm === 'zh-cn' || norm.startsWith('zh-hans') || /^zh-cn\b/.test(norm)) {
+    return 'zh-CN';
+  }
+  if (norm.startsWith('zh')) {
+    return 'zh-TW';
+  }
+  const base = norm.split('-')[0];
+  return /^[a-z]{2,3}$/.test(base) ? base : '';
+}
+
+function resolveGoogleTranslateCode(rawTarget) {
+  const lower = rawTarget.trim().toLowerCase();
+  if (!lower) return null;
+
+  if (GOOGLE_LANG_NAME_TO_CODE[lower]) {
+    return GOOGLE_LANG_NAME_TO_CODE[lower];
+  }
+
+  for (const code of VALID_GOOGLE_CODES) {
+    if (code.toLowerCase() === lower) {
+      return code;
+    }
+  }
+
+  if (lower.includes('-')) {
+    const base = lower.split('-')[0];
+    if (VALID_GOOGLE_CODES.has(base)) {
+      return base;
+    }
+  }
+
+  return null;
+}
+
+function setCachedTranslation(key, value) {
+  if (translationCache.size >= TRANSLATION_CACHE_MAX) {
+    const firstKey = translationCache.keys().next().value;
+    if (firstKey !== undefined) translationCache.delete(firstKey);
+  }
+  translationCache.set(key, value);
+}
+
+async function callGoogleTranslateSingle(googleCode, text) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const body = new URLSearchParams({
+      client: 'gtx',
+      sl: 'en',
+      tl: googleCode,
+      dt: 't',
+      q: text,
+    });
+
+    const response = await fetch(GOOGLE_TRANSLATE_URL, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+      },
+      body,
+    });
+
+    if (!response.ok) {
+      throw new Error(`Google Translate responded with status ${response.status}.`);
+    }
+
+    const payload = await response.json();
+    const segments = Array.isArray(payload?.[0]) ? payload[0] : [];
+    const combined = segments
+      .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
+      .join('');
+
+    return combined || text;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function translateBatchWithGoogle(googleCode, strings) {
+  const cleanInputs = strings.map((s) => s.replace(/\r?\n+/g, ' '));
+  const combinedText = cleanInputs.join('\n');
+
+  if (cleanInputs.length === 1) {
+    return [await callGoogleTranslateSingle(googleCode, cleanInputs[0])];
+  }
+
+  // Try fast batched Google Translate request first
+  if (combinedText.length <= 2800) {
+    const combinedResult = await callGoogleTranslateSingle(googleCode, combinedText);
+    const lines = combinedResult.split(/\r?\n/);
+    if (lines.length === cleanInputs.length) {
+      return lines.map((line, i) => line.trim() || strings[i]);
+    }
+  }
+
+  // Fallback to concurrency-bounded individual requests if line count shifted or batch is large
+  const results = new Array(strings.length);
+  const CONCURRENCY = 6;
+  for (let i = 0; i < cleanInputs.length; i += CONCURRENCY) {
+    const slice = cleanInputs.slice(i, i + CONCURRENCY);
+    const translatedSlice = await Promise.all(
+      slice.map((item) => callGoogleTranslateSingle(googleCode, item))
+    );
+    for (let j = 0; j < translatedSlice.length; j += 1) {
+      results[i + j] = translatedSlice[j] || strings[i + j];
+    }
+  }
+  return results;
+}
+
 export function createApiRouter() {
   const router = Router();
 
@@ -213,6 +557,108 @@ export function createApiRouter() {
   router.get('/partners', (_req, res) => {
     res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
     res.json({ partners: readPartners() });
+  });
+
+  router.get('/locale', (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const countryCode =
+      normalizeCountryHeader(req.headers['x-vercel-ip-country']) ||
+      normalizeCountryHeader(req.headers['cf-ipcountry']) ||
+      normalizeCountryHeader(req.headers['x-country-code']) ||
+      normalizeCountryHeader(req.headers['x-appengine-country']) ||
+      null;
+
+    if (countryCode && COUNTRY_TO_LANG[countryCode]) {
+      res.json({
+        countryCode,
+        language: COUNTRY_TO_LANG[countryCode],
+        source: 'geo',
+      });
+      return;
+    }
+
+    const acceptLang = parseAcceptLanguage(req.headers['accept-language']);
+    if (acceptLang) {
+      res.json({
+        countryCode,
+        language: acceptLang,
+        source: 'accept-language',
+      });
+      return;
+    }
+
+    res.json({
+      countryCode,
+      language: 'en',
+      source: 'default',
+    });
+  });
+
+  router.post('/translate', async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const rawTarget = typeof req.body?.targetLang === 'string' ? req.body.targetLang.trim() : '';
+    const rawStrings = Array.isArray(req.body?.strings) ? req.body.strings : null;
+
+    if (!rawTarget || rawTarget.length > 60 || !/^[\p{L}\p{N}\s\-(),.'’]+$/u.test(rawTarget)) {
+      res.status(400).json({ error: 'Invalid target language.' });
+      return;
+    }
+    if (!rawStrings || rawStrings.length === 0 || rawStrings.length > 100) {
+      res.status(400).json({ error: 'Provide between 1 and 100 strings to translate.' });
+      return;
+    }
+
+    const strings = rawStrings.map((item) => (typeof item === 'string' ? item.slice(0, 1200) : ''));
+    if (strings.some((s) => s.length === 0)) {
+      res.status(400).json({ error: 'All translation entries must be non-empty strings.' });
+      return;
+    }
+
+    const googleCode = resolveGoogleTranslateCode(rawTarget);
+    if (!googleCode) {
+      res.status(400).json({
+        error: 'Unrecognized language. Try a language name like "Spanish", "Tagalog", or code like "es".',
+      });
+      return;
+    }
+
+    if (googleCode === 'en') {
+      res.json({ targetLang: 'en', translations: strings });
+      return;
+    }
+
+    const results = new Array(strings.length);
+    const missingIndices = [];
+    const missingStrings = [];
+
+    for (let i = 0; i < strings.length; i += 1) {
+      const cacheKey = `${googleCode}::${strings[i]}`;
+      if (translationCache.has(cacheKey)) {
+        results[i] = translationCache.get(cacheKey);
+      } else {
+        missingIndices.push(i);
+        missingStrings.push(strings[i]);
+      }
+    }
+
+    if (missingStrings.length > 0) {
+      try {
+        const translated = await translateBatchWithGoogle(googleCode, missingStrings);
+        for (let j = 0; j < missingIndices.length; j += 1) {
+          const origIdx = missingIndices[j];
+          const val = translated[j] ?? strings[origIdx];
+          results[origIdx] = val;
+          setCachedTranslation(`${googleCode}::${strings[origIdx]}`, val);
+        }
+      } catch (err) {
+        res.status(502).json({
+          error: err instanceof Error ? err.message : 'Google Translate request failed.',
+        });
+        return;
+      }
+    }
+
+    res.json({ targetLang: googleCode, translations: results });
   });
 
   router.use((_req, res) => {

@@ -127,7 +127,7 @@ export const CertificateCheckerSection: React.FC = () => {
                     <CheckCircle2 className="w-4 h-4" />
                     <span>Verified Authentic</span>
                   </div>
-                  <h3 className="text-xl font-bold text-[#141926]">
+                  <h3 data-no-translate className="text-xl font-bold text-[#141926]">
                     {result.certificate.name}
                   </h3>
                   <p className={`text-sm font-semibold ${tierColor(result.certificate.tier)}`}>
@@ -137,7 +137,7 @@ export const CertificateCheckerSection: React.FC = () => {
 
                 <div className="sm:text-right font-mono tabular-nums text-xs">
                   <p className="text-[#525d73]">Certificate ID</p>
-                  <p className="text-[#141926] font-bold select-all">{result.certificate.id}</p>
+                  <p data-no-translate className="text-[#141926] font-bold select-all">{result.certificate.id}</p>
                 </div>
               </div>
 
@@ -151,13 +151,13 @@ export const CertificateCheckerSection: React.FC = () => {
                   {result.certificate.projectTitle && (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span>Project: <strong className="text-[#141926]">{result.certificate.projectTitle}</strong></span>
+                      <span>Project: <strong data-no-translate className="text-[#141926]">{result.certificate.projectTitle}</strong></span>
                     </>
                   )}
                   {result.certificate.teamName && (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span>Team: <strong className="text-[#141926]">{result.certificate.teamName}</strong></span>
+                      <span>Team: <strong data-no-translate className="text-[#141926]">{result.certificate.teamName}</strong></span>
                     </>
                   )}
                 </div>

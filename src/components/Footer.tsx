@@ -26,7 +26,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab }) => {
                 alt="Hack Club Marina Logo"
                 className="w-8 h-8 object-contain flex-shrink-0"
               />
-              <span className="font-bold text-base tracking-tight text-[#141926]">
+              <span data-no-translate className="font-bold text-base tracking-tight text-[#141926]">
                 HACK CLUB <span className="text-[#ec3750]">MARINA</span>
               </span>
             </div>

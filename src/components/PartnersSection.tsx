@@ -61,7 +61,10 @@ export const PartnersSection: React.FC<PartnersSectionProps> = ({ partners }) =>
               )}
 
               <div className="min-w-0">
-                <p className="font-bold text-sm text-[#141926] group-hover:text-[#4f73f6] transition-colors truncate">
+                <p
+                  data-no-translate
+                  className="font-bold text-sm text-[#141926] group-hover:text-[#4f73f6] transition-colors truncate"
+                >
                   {partner.name}
                 </p>
                 <p className="text-xs text-[#525d73] truncate">{partner.role}</p>

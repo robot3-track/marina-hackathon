@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import Icon from '@hackclub/icons';
 import { HACKATHON_ASSETS, HACKATHON_URLS } from '../data/hackathonData';
+import { LanguageSwitcher } from './LanguageSwitcher';
 
 interface HeaderProps {
   activeTab: string;
@@ -62,7 +63,10 @@ export const Header: React.FC<HeaderProps> = ({
               alt="Hack Club Marina"
               className="w-8 h-8 object-contain group-hover:scale-105 transition-transform flex-shrink-0"
             />
-            <span className="font-bold text-base sm:text-lg tracking-tight text-[#4f73f6] leading-none whitespace-nowrap">
+            <span
+              data-no-translate
+              className="font-bold text-base sm:text-lg tracking-tight text-[#4f73f6] leading-none whitespace-nowrap"
+            >
               MARINA <span className="text-[#ec3750]">HACKATHON</span>
             </span>
           </button>
@@ -115,6 +119,8 @@ export const Header: React.FC<HeaderProps> = ({
                 Register
               </a>
 
+              <LanguageSwitcher />
+
               <button
                 type="button"
                 onClick={() => handleNavClick('dev-portal')}
@@ -128,6 +134,10 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <Icon glyph="private-outline" size={18} />
               </button>
+            </div>
+
+            <div className="lg:hidden">
+              <LanguageSwitcher compact />
             </div>
 
             <button

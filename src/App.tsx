@@ -12,6 +12,7 @@ import { DevPortalPage } from './components/DevPortalPage';
 import { NotFoundPage } from './components/NotFoundPage';
 import { Footer } from './components/Footer';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { LanguageProvider } from './context/LanguageContext';
 import { useLiveHackathon } from './hooks/useLiveHackathon';
 
 const ROUTE_TO_TAB: Record<string, string> = {
@@ -135,6 +136,7 @@ export default function App() {
 
   return (
     <ErrorBoundary>
+    <LanguageProvider>
     <div className="relative min-h-screen flex flex-col bg-white text-[#141926] font-sans selection:bg-[#4f73f6] selection:text-white">
       <DynamicBackground />
 
@@ -185,6 +187,7 @@ export default function App() {
 
       <Footer setActiveTab={handleTabChange} />
     </div>
+    </LanguageProvider>
     </ErrorBoundary>
   );
 }

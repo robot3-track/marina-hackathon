@@ -197,12 +197,12 @@ export const CertificateClaimPage: React.FC<CertificateClaimPageProps> = ({
                 <p className="text-xs font-bold uppercase tracking-wider text-[#147a5c]">
                   Certificate Ready
                 </p>
-                <h2 className="text-2xl font-bold text-[#141926]">{certificate.name}</h2>
+                <h2 data-no-translate className="text-2xl font-bold text-[#141926]">{certificate.name}</h2>
                 <p className="text-sm font-semibold text-[#4f73f6]">
                   {TIER_LABELS[certificate.tier]}
                 </p>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm text-[#455066] pt-1">
-                  <span className="font-mono tabular-nums text-[#141926] font-bold select-all">
+                  <span data-no-translate className="font-mono tabular-nums text-[#141926] font-bold select-all">
                     {certificate.id}
                   </span>
                   <button
