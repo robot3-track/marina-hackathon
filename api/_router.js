@@ -1,6 +1,11 @@
 import { Router } from 'express';
 import fs from 'fs';
 import path from 'path';
+import { Converter } from 'opencc-js';
+
+const toTraditionalTw = Converter({ from: 'cn', to: 'twp' });
+const PROTECTED_TERM_RE =
+  /(@[\w.-]+|https?:\/\/\S+|[^\s@]+@[^\s@]+\.[^\s@]+|\bHack Club Marina Chapter\b|\bHack Club Marina\b|\bMarina High School\b|\bCognita Solutions\b|\bHBHS Build Club\b|\bHack Club Bank\b|\bHack Club\b|\bDevpost\b|\bYohan Chang\b|\bMarina\b|\bSTEM\b|\bHCB\b|\bInstagram\b)/gi;
 
 const PARTNERS_SEED_FILE = path.resolve(process.cwd(), 'data', 'partners.json');
 const DEVPOST_API_URL = 'https://devpost.com/api/hackathons?search=Marina+Winter+STEM';
@@ -471,9 +476,43 @@ function setCachedTranslation(key, value) {
   translationCache.set(key, value);
 }
 
-async function callGoogleTranslateSingle(googleCode, text) {
+function maskProtectedTerms(text) {
+  const tokens = [];
+  const masked = text.replace(PROTECTED_TERM_RE, (match) => {
+    const idx = tokens.length;
+    tokens.push(match);
+    return `[990${idx}]`;
+  });
+  return { masked, tokens };
+}
+
+function unmaskProtectedTerms(text, tokens) {
+  if (!tokens || tokens.length === 0) return text;
+  return text.replace(/[\[【［]\s*990(\d+)\s*[\]】］]/g, (full, numStr) => {
+    const idx = Number(numStr);
+    return idx >= 0 && idx < tokens.length ? tokens[idx] : full;
+  });
+}
+
+function escapeHtml(text) {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function unescapeHtml(text) {
+  return text
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&amp;/gi, '&');
+}
+
+async function fetchGoogleTranslateRaw(googleCode, text) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
+  const timeout = setTimeout(() => controller.abort(), 7000);
   try {
     const body = new URLSearchParams({
       client: 'gtx',
@@ -488,55 +527,182 @@ async function callGoogleTranslateSingle(googleCode, text) {
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+        'User-Agent': 'Mozilla/5.0 (compatible; MarinaHackathonBot/1.0)',
+        Accept: 'application/json',
       },
       body,
     });
 
     if (!response.ok) {
-      throw new Error(`Google Translate responded with status ${response.status}.`);
+      const err = new Error(`Google Translate responded with status ${response.status}.`);
+      err.status = response.status;
+      throw err;
     }
 
     const payload = await response.json();
     const segments = Array.isArray(payload?.[0]) ? payload[0] : [];
-    const combined = segments
+    return segments
       .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
       .join('');
-
-    return combined || text;
   } finally {
     clearTimeout(timeout);
   }
 }
 
+async function fetchGoogleClients5Batch(googleCode, maskedList) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 7000);
+  try {
+    const joined = maskedList.map((s) => s.replace(/\|\|/g, '/')).join(' || ');
+    const url =
+      'https://clients5.google.com/translate_a/t?' +
+      new URLSearchParams({
+        client: 'dict-chrome-ex',
+        sl: 'en',
+        tl: googleCode,
+        q: joined,
+      }).toString();
+
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0',
+        Accept: 'application/json',
+      },
+    });
+    if (!response.ok) {
+      throw new Error(`Google Translate mirror responded with status ${response.status}.`);
+    }
+    const payload = await response.json();
+    const text = Array.isArray(payload) && typeof payload[0] === 'string' ? payload[0] : '';
+    if (!text) throw new Error('Empty response from Google Translate mirror.');
+    if (maskedList.length === 1) return [text];
+    const parts = text.split(/\s*\|\|\s*/);
+    if (parts.length === maskedList.length) {
+      return parts;
+    }
+    throw new Error('Delimiter mismatch from Google Translate mirror.');
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function finalizeTranslatedString(rawTranslated, originalString, tokens, googleCode) {
+  let result = unmaskProtectedTerms(rawTranslated, tokens).trim();
+  if (!result) result = originalString;
+  if (googleCode === 'zh-TW') {
+    result = toTraditionalTw(result);
+  }
+  return result;
+}
+
 async function translateBatchWithGoogle(googleCode, strings) {
-  const cleanInputs = strings.map((s) => s.replace(/\r?\n+/g, ' '));
-  const combinedText = cleanInputs.join('\n');
+  const prepared = strings.map((orig) => {
+    const clean = orig.replace(/\r?\n+/g, ' ');
+    const { masked, tokens } = maskProtectedTerms(clean);
+    return { orig, clean, masked, tokens };
+  });
 
-  if (cleanInputs.length === 1) {
-    return [await callGoogleTranslateSingle(googleCode, cleanInputs[0])];
-  }
+  // Group into 12-item batches executed in parallel for fast, consistent responses
+  const SUBCHUNK_MAX_ITEMS = 12;
+  const SUBCHUNK_MAX_CHARS = 1400;
+  const chunks = [];
+  let current = [];
+  let currentChars = 0;
 
-  // Try fast batched Google Translate request first
-  if (combinedText.length <= 2800) {
-    const combinedResult = await callGoogleTranslateSingle(googleCode, combinedText);
-    const lines = combinedResult.split(/\r?\n/);
-    if (lines.length === cleanInputs.length) {
-      return lines.map((line, i) => line.trim() || strings[i]);
+  for (let i = 0; i < prepared.length; i += 1) {
+    const htmlLen = prepared[i].masked.length + 12;
+    if (
+      current.length > 0 &&
+      (current.length >= SUBCHUNK_MAX_ITEMS || currentChars + htmlLen > SUBCHUNK_MAX_CHARS)
+    ) {
+      chunks.push(current);
+      current = [];
+      currentChars = 0;
     }
+    current.push({ index: i, ...prepared[i] });
+    currentChars += htmlLen;
+  }
+  if (current.length > 0) {
+    chunks.push(current);
   }
 
-  // Fallback to concurrency-bounded individual requests if line count shifted or batch is large
   const results = new Array(strings.length);
-  const CONCURRENCY = 6;
-  for (let i = 0; i < cleanInputs.length; i += CONCURRENCY) {
-    const slice = cleanInputs.slice(i, i + CONCURRENCY);
-    const translatedSlice = await Promise.all(
-      slice.map((item) => callGoogleTranslateSingle(googleCode, item))
-    );
-    for (let j = 0; j < translatedSlice.length; j += 1) {
-      results[i + j] = translatedSlice[j] || strings[i + j];
-    }
-  }
+
+  await Promise.all(
+    chunks.map(async (chunk) => {
+      try {
+        if (chunk.length === 1) {
+          const item = chunk[0];
+          const raw = await fetchGoogleTranslateRaw(googleCode, item.masked);
+          results[item.index] = finalizeTranslatedString(raw, item.orig, item.tokens, googleCode);
+          return;
+        }
+
+        const htmlBatch = chunk.map((item) => `<p>${escapeHtml(item.masked)}</p>`).join('');
+        const rawBatch = await fetchGoogleTranslateRaw(googleCode, htmlBatch);
+        const pMatches = [...rawBatch.matchAll(/<p>([\s\S]*?)<\/p>/gi)].map((m) =>
+          unescapeHtml(m[1])
+        );
+
+        if (pMatches.length === chunk.length) {
+          for (let k = 0; k < chunk.length; k += 1) {
+            const item = chunk[k];
+            results[item.index] = finalizeTranslatedString(
+              pMatches[k],
+              item.orig,
+              item.tokens,
+              googleCode
+            );
+          }
+          return;
+        }
+      } catch {
+        // Fall through to mirror/single-item fallback cleanly
+      }
+
+      // Fast delimiter-batched fallback via clients5 Google Translate mirror
+      try {
+        const translatedParts = await fetchGoogleClients5Batch(
+          googleCode,
+          chunk.map((c) => c.masked)
+        );
+        for (let k = 0; k < chunk.length; k += 1) {
+          const item = chunk[k];
+          results[item.index] = finalizeTranslatedString(
+            translatedParts[k],
+            item.orig,
+            item.tokens,
+            googleCode
+          );
+        }
+        return;
+      } catch {
+        // Final fallback: concurrency-bounded single-item mirror calls
+      }
+
+      const CONCURRENCY = 4;
+      for (let k = 0; k < chunk.length; k += CONCURRENCY) {
+        const slice = chunk.slice(k, k + CONCURRENCY);
+        const translatedSlice = await Promise.all(
+          slice.map(async (item) => {
+            const [single] = await fetchGoogleClients5Batch(googleCode, [item.masked]);
+            return single;
+          })
+        );
+        for (let s = 0; s < slice.length; s += 1) {
+          const item = slice[s];
+          results[item.index] = finalizeTranslatedString(
+            translatedSlice[s],
+            item.orig,
+            item.tokens,
+            googleCode
+          );
+        }
+      }
+    })
+  );
+
   return results;
 }
 
@@ -603,8 +769,8 @@ export function createApiRouter() {
       res.status(400).json({ error: 'Invalid target language.' });
       return;
     }
-    if (!rawStrings || rawStrings.length === 0 || rawStrings.length > 100) {
-      res.status(400).json({ error: 'Provide between 1 and 100 strings to translate.' });
+    if (!rawStrings || rawStrings.length === 0 || rawStrings.length > 120) {
+      res.status(400).json({ error: 'Provide between 1 and 120 strings to translate.' });
       return;
     }
 

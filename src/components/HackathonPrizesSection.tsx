@@ -132,7 +132,7 @@ export const HackathonPrizesSection: React.FC<HackathonPrizesSectionProps> = ({
               <p className="text-xs font-bold uppercase tracking-wider text-[#4f73f6]">
                 Judge
               </p>
-              <h2 className="mw-headline text-[#141926]">Yohan Chang</h2>
+              <h2 data-no-translate className="mw-headline text-[#141926]">Yohan Chang</h2>
               <p className="text-sm text-[#525d73]">
                 Cognita Solutions × Hack Club Marina Chapter President
               </p>
@@ -173,6 +173,7 @@ export const HackathonPrizesSection: React.FC<HackathonPrizesSectionProps> = ({
                 href={HACKATHON_URLS.website}
                 target="_blank"
                 rel="noopener noreferrer"
+                data-no-translate
                 className="block text-[#525d73] hover:text-[#4f73f6] underline decoration-[#cfdced] underline-offset-4 w-fit"
               >
                 hackathon.marinahackclub.com

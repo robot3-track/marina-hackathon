@@ -133,7 +133,20 @@ export default function App() {
         'dev-portal': `Dev Portal | ${hackathon.title}`,
         'not-found': `404 | ${hackathon.title}`,
       };
-      document.title = titles[activeTab] ?? titles.overview;
+      const langLower = resolveLanguageFromPath(window.location.pathname).urlLang?.toLowerCase();
+      const localizedOverviewTitles: Record<string, string> = {
+        'zh-tw': '2027 Marina 冬季 STEM 挑戰賽 — Hack Club Marina',
+        'zh-cn': '2027 Marina 冬季 STEM 挑战赛 — Hack Club Marina',
+        es: 'Marina Winter STEM Challenge 2027 — Hack Club Marina (Español)',
+        ja: 'Marina Winter STEM Challenge 2027 — Hack Club Marina (日本語)',
+        ko: 'Marina Winter STEM Challenge 2027 — Hack Club Marina (한국어)',
+        ar: 'تحدي Marina الشتوي للـ STEM 2027 — Hack Club Marina',
+      };
+      if (activeTab === 'overview' && langLower && localizedOverviewTitles[langLower]) {
+        document.title = localizedOverviewTitles[langLower];
+      } else {
+        document.title = titles[activeTab] ?? titles.overview;
+      }
 
       if (typeof window !== 'undefined') {
         const canonicalHref = window.location.origin + window.location.pathname;

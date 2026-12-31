@@ -56,7 +56,7 @@ export const INDEXABLE_LOCALES = [
     dir: 'ltr',
     title: 'Marina Winter STEM Challenge 2027 — Hack Club Marina (한국어)',
     description:
-      'Hack Club Marina가 주최하는 2027 마리나 윈터 STEM 챌린지 공식 사이트입니다. 일정, 상금, 파트너 정보를 확인하고 공식 수료증을 신청 및 검증하세요.',
+      'Hack Club Marina가 주최하는 2027 Marina Winter STEM 챌린지 공식 사이트입니다. 일정, 상금, 파트너 정보를 확인하고 공식 수료증을 신청 및 검증하세요.',
   },
   {
     code: 'vi',
@@ -108,9 +108,9 @@ export const INDEXABLE_LOCALES = [
     hreflang: 'ar',
     ogLocale: 'ar_AR',
     dir: 'rtl',
-    title: 'تحدي مارينا الشتوي للعلوم والتكنولوجيا 2027 — Hack Club Marina',
+    title: 'تحدي Marina الشتوي للـ STEM 2027 — Hack Club Marina',
     description:
-      'الموقع الرسمي لتحدي مارينا الشتوي للعلوم والتكنولوجيا 2027 من تنظيم Hack Club Marina. سجل عبر Devpost واستعرض الجوائز والجدول الزمني وتحقق من الشهادات الرسمية.',
+      'الموقع الرسمي لتحدي Marina الشتوي للـ STEM 2027 من تنظيم Hack Club Marina. سجل عبر Devpost واستعرض الجوائز والجدول الزمني وتحقق من الشهادات الرسمية.',
   },
   {
     code: 'hi',

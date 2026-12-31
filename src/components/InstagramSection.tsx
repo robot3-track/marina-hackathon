@@ -11,7 +11,7 @@ export const InstagramSection: React.FC = () => {
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="space-y-1.5 max-w-xl">
           <h2 className="mw-section-title text-[#141926]">
-            Follow <span className="text-[#ec3750]">@hackclub.marina</span>
+            Follow <span data-no-translate className="text-[#ec3750]">@hackclub.marina</span>
           </h2>
           <p className="text-sm sm:text-base text-[#525d73]">
             Reminders, check-ins, and winner highlights on Instagram.
